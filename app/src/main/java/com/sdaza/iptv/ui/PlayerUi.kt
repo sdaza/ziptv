@@ -655,7 +655,7 @@ private fun Modifier.remoteKeys(
 @OptIn(UnstableApi::class)
 @Composable
 fun FullscreenPlayer(vm: MainViewModel) {
-    val channel = vm.current ?: return
+    val channel = vm.zapTarget ?: vm.current ?: return
     var overlayVisible by remember { mutableStateOf(true) }
     var interactions by remember { mutableIntStateOf(0) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -708,7 +708,9 @@ fun FullscreenPlayer(vm: MainViewModel) {
                         // Stopped short, the channel plays again rather than the controls coming up.
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter ->
                             run { if (vm.tv.stalled) vm.retryPlayback() else showControls() }
-                        Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight -> run(::showControls)
+                        Key.DirectionUp -> run { zap(1) }
+                        Key.DirectionDown -> run { zap(-1) }
+                        Key.DirectionLeft, Key.DirectionRight -> run(::showControls)
                         else -> false
                     }
                 }
@@ -777,8 +779,9 @@ private fun FullscreenOverlay(
 ) {
     val time = rememberTimeFormatter()
     val clock = vm.clock
-    val now = vm.currentGuide.firstOrNull { it.start <= clock && it.stop > clock }
-    val next = vm.currentGuide.firstOrNull { it.start >= (now?.stop ?: clock) }
+    val guide = if (channel.index == vm.current?.index) vm.currentGuide else emptyList()
+    val now = guide.firstOrNull { it.start <= clock && it.stop > clock } ?: vm.nowFor(channel)
+    val next = guide.firstOrNull { it.start >= (now?.stop ?: clock) }
     val favorite = vm.isFavorite(channel)
 
     Box(Modifier.fillMaxSize()) {

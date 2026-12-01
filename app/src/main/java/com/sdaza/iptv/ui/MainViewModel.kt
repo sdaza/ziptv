@@ -245,6 +245,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var fullscreen by mutableStateOf(false)
         private set
     private var zapList: List<Channel> = emptyList()
+    private val zapBurst = ZapBurst<Channel>(ZAP_SETTLE_MS)
+    private var zapJob: Job? = null
+    /** The channel zapped to that full screen shows while more presses may follow, before it tunes. */
+    val zapTarget: Channel? get() = zapBurst.pending
 
     /** When the sleep timer stops playback, or null when it doesn't run on a clock. */
     var sleepAt by mutableStateOf<Long?>(null)
@@ -1270,6 +1274,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun startVod(playback: VodPlayback, startMs: Long) {
+        dropZap()
         saveVodProgress()
         fullscreen = false
         vodNow = playback
@@ -1882,12 +1887,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun zap(step: Int) {
-        val playing = current ?: return
+        val from = zapBurst.pending ?: current ?: return
         val list = zapList.ifEmpty { listChannels }
         if (list.isEmpty()) return
-        val i = list.positionOf(playing)
+        val i = list.positionOf(from)
         val next = if (i < 0) list.first() else list[Math.floorMod(i + step, list.size)]
-        play(next, list)
+        if (zapBurst.press(next, SystemClock.elapsedRealtime())) {
+            tune(next, list)
+            return
+        }
+        zapJob?.cancel()
+        zapJob = viewModelScope.launch {
+            delay(ZAP_SETTLE_MS)
+            zapBurst.settle()?.let { tune(it, list) }
+        }
     }
 
     /** The live channel fills the screen, playing: paused or failed, it starts again from now. */
@@ -1898,6 +1911,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun exitFullscreen() {
+        zapBurst.pending?.let { play(it, zapList) }
         fullscreen = false
         val playing = current ?: return
         val index = listChannels.positionOf(playing)
@@ -1929,6 +1943,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onAppStop(screenOff: Boolean) {
+        dropZap()
         // Closing the floating window also stops the app, and should stop the sound with it.
         playingInBackground = backgroundAudio && (!inPip || screenOff) && videoPlaying
         tv.onScreen = false
@@ -1956,6 +1971,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun play(channel: Channel, list: List<Channel>) {
+        dropZap()
+        tune(channel, list)
+    }
+
+    private fun tune(channel: Channel, list: List<Channel>) {
         val leaving = current
         if (leaving != null && leaving.index != channel.index) previous = leaving
         current = channel
@@ -1965,6 +1985,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         tv.play(channel.stream(), userAgent, metadata = nowShowing())
         loadCurrentGuide()
         rememberRecent(channel, leaving)
+    }
+
+    private fun dropZap() {
+        zapJob?.cancel()
+        zapBurst.drop()
     }
 
     /** The previous channel, unless its group has been locked again since. */
@@ -2041,6 +2066,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopPlayback() {
+        dropZap()
         cancelSleepTimer()
         tv.clear()
         guideJob?.cancel()
@@ -2368,6 +2394,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         const val FINISHED_FRACTION = 0.95
         const val MAX_RECENT = 20
         const val BRIEF_WATCH_MS = 10_000L
+        const val ZAP_SETTLE_MS = 400L
         const val SLEEP_WARNING_MS = 60_000L
         const val MAX_BACKUP_BYTES = 5_000_000
         const val CACHE_FORMAT = 2

@@ -249,6 +249,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var zapJob: Job? = null
     /** The channel zapped to that full screen shows while more presses may follow, before it tunes. */
     val zapTarget: Channel? get() = zapBurst.pending
+    /** The channel on its way, named over the last picture until its own shows. */
+    val tuningTo: Channel? get() = zapTarget ?: current?.takeIf { tv.tuning && liveInPlayer }
 
     /** When the sleep timer stops playback, or null when it doesn't run on a clock. */
     var sleepAt by mutableStateOf<Long?>(null)

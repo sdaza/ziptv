@@ -111,6 +111,12 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    /** The video surface shows this stream's picture, or the last one's while this one opens: not once stopped or failed. */
+    var hasPicture by mutableStateOf(false)
+        private set
+    /** A stream is opening, or reopening: until its first frame, the picture is the one from before. */
+    var tuning by mutableStateOf(false)
+        private set
     var videoHeight by mutableIntStateOf(0)
         private set
     /** Width over height as shown, or 0 before the first frame. */
@@ -267,6 +273,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
                 audioTracks = choices(tracks, C.TRACK_TYPE_AUDIO)
                 subtitleTracks = choices(tracks, C.TRACK_TYPE_TEXT)
                 logAudio(tracks)
+                if (!tracks.isEmpty && !tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) noPicture()
             }
         })
         player.addAnalyticsListener(object : AnalyticsListener {
@@ -293,6 +300,8 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
             }
 
             override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+                hasPicture = true
+                tuning = false
                 tuneLog.firstFrame()
             }
 
@@ -510,11 +519,19 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
     private fun noVideoHere() {
         frameRate = null
         frameRateMeter.restart()
+        noPicture()
+    }
+
+    /** Whatever the video surface still holds isn't worth showing, even dimmed: it should look black. */
+    private fun noPicture() {
+        hasPicture = false
+        tuning = false
     }
 
     private fun prepare(stream: Stream, startPositionMs: Long) {
         error = null
         buffering = true
+        tuning = true
         setSource(stream, startPositionMs)
         player.prepare()
         player.playWhenReady = true
@@ -673,6 +690,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         retries++
         retryPending = true
         buffering = true
+        tuning = true
         tuneLog.retry(retries, MAX_RETRIES)
         handler.removeCallbacks(retry)
         handler.postDelayed(retry, RETRY_DELAY_MS * retries)
@@ -681,6 +699,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
 
     private fun fail(message: String) {
         error = message
+        noPicture()
         tuneLog.failed(message)
     }
 

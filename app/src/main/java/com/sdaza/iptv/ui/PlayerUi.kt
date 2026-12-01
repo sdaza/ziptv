@@ -156,26 +156,37 @@ fun VideoSurface(
         return
     }
     val player = tv.player
-    AndroidView(
-        factory = { context ->
-            PlayerView(context).apply {
-                useController = false
-                // The remote's keys belong to the player's own controls.
-                isFocusable = false
-                descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                setShutterBackgroundColor(android.graphics.Color.BLACK)
-                setBackgroundColor(android.graphics.Color.BLACK)
-                keepScreenOn = true
-                this.player = player
-            }
-        },
-        update = { view ->
-            view.player = player
-            view.resizeMode = resizeMode
-        },
-        onRelease = { view -> view.player = null },
-        modifier = modifier,
-    )
+    Box(modifier) {
+        AndroidView(
+            factory = { context ->
+                PlayerView(context).apply {
+                    useController = false
+                    // The remote's keys belong to the player's own controls.
+                    isFocusable = false
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    setBackgroundColor(android.graphics.Color.BLACK)
+                    // The last channel's picture stays up while the next one opens; see PlayerStatus.
+                    setKeepContentOnPlayerReset(true)
+                    keepScreenOn = true
+                    this.player = player
+                }
+            },
+            update = { view ->
+                view.player = player
+                view.resizeMode = resizeMode
+            },
+            onRelease = { view -> view.player = null },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (!tv.hasPicture) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+            )
+        }
+    }
 }
 
 /** Plays on a Chromecast instead, when one is around. Not on a TV, which is what gets cast to. */
@@ -411,6 +422,7 @@ fun PipPlayer(vm: MainViewModel) {
     ) {
         VideoSurface(vm.tv, Modifier.fillMaxSize())
         val error = vm.tv.error
+        val spinner = spinnerShown(vm.tv.buffering)
         when {
             error != null -> Text(
                 error,
@@ -421,7 +433,7 @@ fun PipPlayer(vm: MainViewModel) {
                 color = Palette.TextSecondary,
                 textAlign = TextAlign.Center,
             )
-            vm.tv.buffering -> CircularProgressIndicator(
+            spinner -> CircularProgressIndicator(
                 Modifier
                     .align(Alignment.Center)
                     .size(24.dp),
@@ -488,7 +500,9 @@ fun MiniPlayer(vm: MainViewModel, modifier: Modifier = Modifier) {
                 } else {
                     VideoSurface(tv, Modifier.fillMaxSize())
                 }
-                if (tv.buffering) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                if (spinnerShown(tv.buffering)) {
+                    CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                }
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -542,8 +556,13 @@ fun LivePlayPause(vm: MainViewModel, tint: Color, modifier: Modifier = Modifier)
     }
 }
 
+/**
+ * What the player is up to, over its video: the [error] it stopped at; or the channel it's [tuningTo] named over the
+ * last one's picture, dimmed; or a spinner, once [buffering] lasts long enough to need one.
+ */
 @Composable
-fun BoxScope.PlayerStatus(buffering: Boolean, error: String?, onRetry: () -> Unit) {
+fun BoxScope.PlayerStatus(buffering: Boolean, error: String?, onRetry: () -> Unit, tuningTo: String? = null) {
+    val spinner = spinnerShown(buffering)
     when {
         error != null -> Column(
             Modifier
@@ -561,7 +580,32 @@ fun BoxScope.PlayerStatus(buffering: Boolean, error: String?, onRetry: () -> Uni
             )
             TextButton(onClick = onRetry) { Text("Retry") }
         }
-        buffering -> CircularProgressIndicator(
+        tuningTo != null -> Column(
+            Modifier
+                .matchParentSize()
+                .background(Color.Black.copy(alpha = 0.6f))
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                tuningTo,
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // Kept for the spinner whether or not it shows, so the name stays put when it comes.
+            Box(
+                Modifier
+                    .padding(top = 16.dp)
+                    .size(32.dp),
+            ) {
+                if (spinner) CircularProgressIndicator(Modifier.fillMaxSize(), color = Color.White, strokeWidth = 2.dp)
+            }
+        }
+        spinner -> CircularProgressIndicator(
             Modifier
                 .align(Alignment.Center)
                 .size(32.dp),
@@ -570,6 +614,19 @@ fun BoxScope.PlayerStatus(buffering: Boolean, error: String?, onRetry: () -> Uni
         )
     }
 }
+
+/** [buffering], once it has gone on for a moment: a spinner for every short wait would only flicker. */
+@Composable
+private fun spinnerShown(buffering: Boolean): Boolean {
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(buffering) {
+        if (buffering) delay(SPINNER_DELAY_MS)
+        waited = buffering
+    }
+    return buffering && waited
+}
+
+private const val SPINNER_DELAY_MS = 400L
 
 @OptIn(UnstableApi::class)
 private val resizeModes = listOf(
@@ -736,7 +793,7 @@ fun FullscreenPlayer(vm: MainViewModel) {
             },
     ) {
         VideoSurface(vm.tv, Modifier.fillMaxSize(), resize?.mode ?: AspectRatioFrameLayout.RESIZE_MODE_FIT)
-        PlayerStatus(vm.tv.buffering, vm.tv.error, onRetry = vm::retryPlayback)
+        PlayerStatus(vm.tv.buffering, vm.tv.error, onRetry = vm::retryPlayback, tuningTo = vm.tuningTo?.name)
         AnimatedVisibility(
             visible = overlayVisible,
             enter = fadeIn(),

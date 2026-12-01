@@ -572,7 +572,7 @@ private fun GroupPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                vm.source?.name.orEmpty().ifBlank { "IPTV" },
+                vm.source?.name.orEmpty().ifBlank { "ziptv" },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,

@@ -1,0 +1,273 @@
+package com.sdaza.iptv.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.sdaza.iptv.data.DEFAULT_USER_AGENT
+import com.sdaza.iptv.data.PlaylistSource
+import com.sdaza.iptv.data.SourceType
+import com.sdaza.iptv.ui.theme.Palette
+
+@Composable
+fun SetupScreen(vm: MainViewModel) {
+    val existing = vm.source
+    var type by rememberSaveable { mutableStateOf(existing?.type ?: SourceType.M3U) }
+    var m3uUrl by rememberSaveable { mutableStateOf(existing?.takeIf { it.type == SourceType.M3U }?.url.orEmpty()) }
+    var server by rememberSaveable { mutableStateOf(existing?.takeIf { it.type == SourceType.XTREAM }?.url.orEmpty()) }
+    var username by rememberSaveable { mutableStateOf(existing?.username.orEmpty()) }
+    var password by rememberSaveable { mutableStateOf(existing?.password.orEmpty()) }
+    var showPassword by rememberSaveable { mutableStateOf(false) }
+    var epgUrl by rememberSaveable { mutableStateOf(existing?.epgUrl.orEmpty()) }
+    var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
+    var userAgent by rememberSaveable { mutableStateOf(existing?.userAgent.orEmpty()) }
+    var liveOnly by rememberSaveable { mutableStateOf(existing?.liveOnly ?: true) }
+    var advanced by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler(enabled = existing != null) { vm.back() }
+
+    val canSubmit = !vm.loadingPlaylist && when (type) {
+        SourceType.M3U -> m3uUrl.isNotBlank()
+        SourceType.XTREAM -> server.isNotBlank() && username.isNotBlank() && password.isNotBlank()
+    }
+
+    fun submit() {
+        if (!canSubmit) return
+        val draft = PlaylistSource(
+            type = type,
+            name = name.trim(),
+            url = (if (type == SourceType.M3U) m3uUrl else server).trim(),
+            username = if (type == SourceType.XTREAM) username.trim() else "",
+            password = if (type == SourceType.XTREAM) password else "",
+            epgUrl = epgUrl.trim(),
+            userAgent = userAgent.trim(),
+            liveOnly = liveOnly,
+        )
+        vm.saveSource(draft.copy(name = draft.name.ifBlank { draft.host }))
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Palette.Background)
+            .systemBarsPadding()
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 480.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+        ) {
+            if (existing != null) {
+                IconButton(onClick = { vm.back() }, modifier = Modifier.padding(bottom = 8.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+            } else {
+                Spacer(Modifier.height(32.dp))
+            }
+            Icon(Icons.Outlined.LiveTv, contentDescription = null, tint = Palette.Accent, modifier = Modifier.size(40.dp))
+            Spacer(Modifier.height(16.dp))
+            Text(
+                if (existing == null) "Add your playlist" else "Edit playlist",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Paste the M3U link from your IPTV provider, or sign in with Xtream Codes.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Palette.TextSecondary,
+            )
+            Spacer(Modifier.height(24.dp))
+
+            SegmentedToggle(
+                options = listOf("M3U link", "Xtream Codes"),
+                selected = type.ordinal,
+                onSelect = { type = SourceType.entries[it] },
+            )
+            Spacer(Modifier.height(16.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when (type) {
+                    SourceType.M3U -> Field(
+                        label = "Playlist URL",
+                        value = m3uUrl,
+                        onValueChange = { m3uUrl = it },
+                        placeholder = "http://provider.com/get.php?…",
+                        keyboardType = KeyboardType.Uri,
+                    )
+                    SourceType.XTREAM -> {
+                        Field(
+                            label = "Server",
+                            value = server,
+                            onValueChange = { server = it },
+                            placeholder = "http://provider.com:8080",
+                            keyboardType = KeyboardType.Uri,
+                        )
+                        Field(label = "Username", value = username, onValueChange = { username = it })
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = { Text("Password") },
+                            singleLine = true,
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = formKeyboard(KeyboardType.Password),
+                            trailingIcon = {
+                                IconButton(onClick = { showPassword = !showPassword }) {
+                                    Icon(
+                                        if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                        contentDescription = if (showPassword) "Hide password" else "Show password",
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .keyboardOnCenter(),
+                        )
+                    }
+                }
+                Field(
+                    label = "TV guide (EPG) URL · optional",
+                    value = epgUrl,
+                    onValueChange = { epgUrl = it },
+                    placeholder = if (type == SourceType.XTREAM) "Detected automatically" else "Uses the playlist's guide if empty",
+                    keyboardType = KeyboardType.Uri,
+                )
+            }
+
+            TextButton(onClick = { advanced = !advanced }, modifier = Modifier.padding(top = 4.dp)) {
+                Text(if (advanced) "Hide advanced options" else "Advanced options")
+            }
+            if (advanced) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Field(label = "Name", value = name, onValueChange = { name = it }, placeholder = "My IPTV")
+                    Field(
+                        label = "User agent",
+                        value = userAgent,
+                        onValueChange = { userAgent = it },
+                        placeholder = DEFAULT_USER_AGENT,
+                    )
+                    if (type == SourceType.M3U) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { liveOnly = !liveOnly },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = liveOnly, onCheckedChange = { liveOnly = it })
+                            Column {
+                                Text("Live TV only", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "Skip movies and series in the playlist",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Palette.TextSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = ::submit,
+                enabled = canSubmit,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+            ) {
+                if (vm.loadingPlaylist) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                } else {
+                    Text("Load channels")
+                }
+            }
+            vm.setupError?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun Field(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String? = null,
+    keyboardType: KeyboardType = KeyboardType.Text,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        placeholder = if (placeholder != null) {
+            { Text(placeholder, color = Palette.TextMuted) }
+        } else {
+            null
+        },
+        singleLine = true,
+        keyboardOptions = formKeyboard(keyboardType),
+        modifier = Modifier
+            .fillMaxWidth()
+            .keyboardOnCenter(),
+    )
+}
+
+private fun formKeyboard(type: KeyboardType) = KeyboardOptions(keyboardType = type, imeAction = ImeAction.Next)

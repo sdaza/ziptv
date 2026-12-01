@@ -1,0 +1,776 @@
+package com.sdaza.iptv.ui
+
+import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material3.Button
+import androidx.compose.material3.DividerDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.sdaza.iptv.data.Channel
+import com.sdaza.iptv.data.Programme
+import com.sdaza.iptv.ui.theme.Palette
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import kotlin.math.roundToInt
+
+private val HOUR_WIDTH = 150.dp
+private val ROW_HEIGHT = 60.dp
+private val PREVIEW_HEIGHT = 132.dp
+private val RULER_HEIGHT = 32.dp
+private val CellShape = RoundedCornerShape(6.dp)
+private const val HOUR_MS = 3_600_000L
+private const val HALF_HOUR_MS = HOUR_MS / 2
+
+/** A programme tapped in the guide, shown in its details sheet. */
+private class GuidePick(val channel: Channel, val programme: Programme)
+
+/** The guide's time axis: [offset] is how far, in pixels, the left edge of the programmes is from [from]. */
+@Stable
+private class GuideTimeline(val from: Long, val to: Long, private val pxPerMs: Float, start: Long) {
+    var offset by mutableFloatStateOf(0f)
+        private set
+    private var viewport by mutableIntStateOf(0)
+    private val maxOffset: Float get() = ((to - from) * pxPerMs - viewport).coerceAtLeast(0f)
+
+    val scrollState = ScrollableState { delta ->
+        val old = offset
+        offset = (old - delta).coerceIn(0f, maxOffset)
+        old - offset
+    }
+
+    init {
+        offset = x(start).coerceAtLeast(0f)
+    }
+
+    fun x(time: Long): Float = (time - from) * pxPerMs
+
+    fun timeAt(x: Float): Long = from + (x / pxPerMs).toLong()
+
+    val leftTime: Long get() = timeAt(offset)
+
+    val centerTime: Long get() = timeAt(offset + viewport / 2f)
+
+    /** The stretch worth composing: what's on screen and an hour either side, moving in hour steps. */
+    val window: LongRange by derivedStateOf {
+        val hourPx = HOUR_MS * pxPerMs
+        val first = from + ((offset / hourPx).toLong() - 1) * HOUR_MS
+        first..(first + ((viewport / hourPx).toLong() + 3) * HOUR_MS)
+    }
+
+    fun resize(width: Int) {
+        viewport = width
+        offset = offset.coerceIn(0f, maxOffset)
+    }
+
+    suspend fun scrollTo(time: Long) {
+        scrollState.animateScrollBy(offset - x(time).coerceIn(0f, maxOffset))
+    }
+}
+
+@Composable
+fun GuideScreen(vm: MainViewModel) {
+    val configuration = LocalConfiguration.current
+    val wide = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE || configuration.screenWidthDp >= 600
+    val roomForPreview = configuration.screenHeightDp >= 600
+    val zone = ZoneId.systemDefault()
+    val today = remember(vm.clock / HOUR_MS) { LocalDate.now() }
+    val daysBack = vm.guideDaysBack
+    val pxPerMs = with(LocalDensity.current) { HOUR_WIDTH.toPx() } / HOUR_MS
+    val timeline = remember(today, daysBack, pxPerMs) {
+        GuideTimeline(
+            from = today.minusDays(daysBack.toLong()).atStartOfDay(zone).toInstant().toEpochMilli(),
+            to = today.plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli(),
+            pxPerMs = pxPerMs,
+            start = vm.guideTime ?: (System.currentTimeMillis() - HALF_HOUR_MS),
+        )
+    }
+    DisposableEffect(timeline) {
+        onDispose { vm.guideTime = timeline.leftTime }
+    }
+    var pick by remember { mutableStateOf<GuidePick?>(null) }
+
+    if (vm.fullscreen && vm.current != null) {
+        FullscreenPlayer(vm)
+        return
+    }
+    BackHandler { vm.back() }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Palette.Background)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+    ) {
+        if (roomForPreview && vm.current != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(PREVIEW_HEIGHT)
+                    .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+            ) {
+                PreviewPlayer(
+                    vm,
+                    Modifier
+                        .fillMaxHeight()
+                        .aspectRatio(16f / 9f),
+                )
+                Spacer(Modifier.width(12.dp))
+                ProgrammeInfo(vm, Modifier.weight(1f).fadeBottom())
+            }
+        }
+        GuideTopBar(vm, timeline, today, zone)
+        GroupChips(vm)
+        Box(Modifier.weight(1f)) {
+            GuideGrid(
+                vm = vm,
+                timeline = timeline,
+                channelWidth = if (wide) 168.dp else 112.dp,
+                onChannel = { channel ->
+                    if (roomForPreview) vm.onChannelClick(channel, vm.listChannels) else vm.watchLive(channel)
+                },
+                onPick = { pick = it },
+            )
+        }
+        if (!roomForPreview && vm.liveInPlayer) {
+            MiniPlayer(vm, Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)))
+        }
+    }
+    pick?.let { ProgrammeSheet(vm, it, onDismiss = { pick = null }) }
+}
+
+@Composable
+private fun GuideTopBar(vm: MainViewModel, timeline: GuideTimeline, today: LocalDate, zone: ZoneId) {
+    val scope = rememberCoroutineScope()
+    val shownDay by remember(timeline, today) {
+        derivedStateOf { ChronoUnit.DAYS.between(today, localDate(timeline.centerTime, zone)) }
+    }
+    var dayMenu by remember { mutableStateOf(false) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = { vm.back() }) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        }
+        Column(Modifier.weight(1f)) {
+            Text("TV guide", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Text(
+                vm.selectionTitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = Palette.TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box {
+            PillButton(
+                dayName(startOfDay(today.plusDays(shownDay), zone), today),
+                onClick = { dayMenu = true },
+                icon = Icons.Outlined.CalendarToday,
+            )
+            DropdownMenu(expanded = dayMenu, onDismissRequest = { dayMenu = false }) {
+                for (days in -vm.guideDaysBack..1) {
+                    DropdownMenuItem(
+                        text = { Text(dayName(startOfDay(today.plusDays(days.toLong()), zone), today)) },
+                        leadingIcon = {
+                            if (days.toLong() == shownDay) Icon(Icons.Filled.Check, contentDescription = null, tint = Palette.Accent)
+                        },
+                        onClick = {
+                            dayMenu = false
+                            val left = timeline.leftTime
+                            val sinceMidnight = left - startOfDay(localDate(left, zone), zone)
+                            scope.launch { timeline.scrollTo(startOfDay(today.plusDays(days.toLong()), zone) + sinceMidnight) }
+                        },
+                    )
+                }
+            }
+        }
+        PillButton(
+            "Now",
+            onClick = { scope.launch { timeline.scrollTo(System.currentTimeMillis() - HALF_HOUR_MS) } },
+            modifier = Modifier.padding(start = 12.dp, end = 8.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GuideGrid(
+    vm: MainViewModel,
+    timeline: GuideTimeline,
+    channelWidth: Dp,
+    onChannel: (Channel) -> Unit,
+    onPick: (GuidePick) -> Unit,
+) {
+    val channels = vm.listChannels
+    val listState = vm.guideListState
+    val clock = vm.clock
+    val channelPx = with(LocalDensity.current) { channelWidth.toPx() }
+    val headerPx = with(LocalDensity.current) { (RULER_HEIGHT + DividerDefaults.Thickness).toPx() }
+    val rowPx = with(LocalDensity.current) { ROW_HEIGHT.toPx() }
+    val tv = isTelevision()
+    val platformScroll = LocalBringIntoViewSpec.current
+    val rowScroll = remember(platformScroll, rowPx, tv) { if (tv) WholeRows(platformScroll, rowPx) else platformScroll }
+    var shownSelection by remember { mutableStateOf(vm.activeSelection) }
+    LaunchedEffect(vm.activeSelection) {
+        if (vm.activeSelection != shownSelection) {
+            shownSelection = vm.activeSelection
+            listState.scrollToItem(0)
+        }
+    }
+    // The remote starts on what's on now on the channel that's playing.
+    val nowFocus = rememberStartFocus()
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .scrollable(timeline.scrollState, Orientation.Horizontal)
+            .drawWithContent {
+                drawContent()
+                val x = channelPx + timeline.x(clock) - timeline.offset
+                if (x >= channelPx && x <= size.width) {
+                    val lastRow = listState.layoutInfo.visibleItemsInfo.lastOrNull()
+                    val bottom = (headerPx + (lastRow?.let { it.offset + it.size } ?: 0)).coerceAtMost(size.height)
+                    drawLine(Palette.Accent, Offset(x, 0f), Offset(x, bottom), strokeWidth = 2.dp.toPx())
+                }
+            },
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(RULER_HEIGHT),
+        ) {
+            Spacer(Modifier.width(channelWidth))
+            TimeRuler(
+                timeline,
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .onSizeChanged { timeline.resize(it.width) },
+            )
+        }
+        HorizontalDivider(color = Palette.Divider)
+        if (channels.isEmpty()) {
+            EmptyState(title = "No channels", message = "There are no channels in this group.")
+            return@Column
+        }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rowScroll) {
+            LazyColumn(
+                state = listState,
+                contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+                modifier = Modifier.weight(1f),
+            ) {
+                items(channels, key = { it.index }) { channel ->
+                    GuideRow(vm, channel, timeline, clock, channelWidth, nowFocus, onChannel, onPick)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * On TV a list scrolls to keep the focused item 30% of the way down, which would leave the guide's top row cut off
+ * under the time ruler: this scrolls the way [platform] does, but to the nearest whole number of rows down.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private class WholeRows(private val platform: BringIntoViewSpec, private val rowPx: Float) : BringIntoViewSpec {
+    override val scrollAnimationSpec: AnimationSpec<Float> get() = platform.scrollAnimationSpec
+
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val target = offset - platform.calculateScrollDistance(offset, size, containerSize)
+        return offset - (target / rowPx).roundToInt() * rowPx
+    }
+}
+
+@Composable
+private fun GuideRow(
+    vm: MainViewModel,
+    channel: Channel,
+    timeline: GuideTimeline,
+    clock: Long,
+    channelWidth: Dp,
+    nowFocus: FocusRequester,
+    onChannel: (Channel) -> Unit,
+    onPick: (GuidePick) -> Unit,
+) {
+    val programmes by produceState(vm.cachedProgrammes(channel), channel.index, vm.guideVersion) {
+        value = vm.programmesFor(channel)
+    }
+    val playing = vm.isPlaying(channel)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(ROW_HEIGHT),
+    ) {
+        ChannelCell(
+            channel,
+            guideLogo = vm.guideLogo(channel),
+            playing = playing,
+            onClick = { onChannel(channel) },
+            modifier = Modifier
+                .width(channelWidth)
+                .fillMaxHeight()
+                .padding(end = 1.dp, bottom = 1.dp),
+        )
+        ProgrammeStrip(
+            programmes = programmes,
+            timeline = timeline,
+            clock = clock,
+            nowFocus = nowFocus.takeIf { playing },
+            canCatchUp = { vm.canCatchUp(channel, it) },
+            onClick = { onPick(GuidePick(channel, it)) },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+        )
+    }
+}
+
+@Composable
+private fun ChannelCell(channel: Channel, guideLogo: String?, playing: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    val quiet = if (focused) Palette.TextFocused else Palette.TextMuted
+    Row(
+        modifier
+            .background(if (playing) Palette.Selected else Palette.Panel, CellShape)
+            .clip(CellShape)
+            .onFocusChanged { focused = it.hasFocus }
+            .clickable(onClick = onClick)
+            .then(if (playing) Modifier.selectedMark() else Modifier)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ChannelLogo(channel, guideLogo, Modifier.size(width = 48.dp, height = 34.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    channel.number.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (playing) Palette.Accent else quiet,
+                    maxLines = 1,
+                )
+                if (channel.catchupDays > 0) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        Icons.Outlined.History,
+                        contentDescription = "Can be watched back",
+                        tint = quiet,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+            }
+            Text(
+                channel.name,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * One channel's programmes, placed on the shared time axis; only those near the screen are composed. [nowFocus], when
+ * given, goes to what's on now.
+ */
+@Composable
+private fun ProgrammeStrip(
+    programmes: List<Programme>?,
+    timeline: GuideTimeline,
+    clock: Long,
+    nowFocus: FocusRequester?,
+    canCatchUp: (Programme) -> Boolean,
+    onClick: (Programme) -> Unit,
+    modifier: Modifier,
+) {
+    val window = timeline.window
+    val shown = remember(programmes, window) {
+        programmes.orEmpty().filter { it.stop > window.first && it.start < window.last }
+    }
+    val empty = programmes != null && programmes.isEmpty()
+    Layout(
+        content = {
+            shown.forEach { p ->
+                key(p.start) {
+                    val focus = if (nowFocus != null && p.start <= clock && p.stop > clock) Modifier.focusRequester(nowFocus) else Modifier
+                    ProgrammeBlock(p, timeline, clock, canCatchUp(p), focus, onClick = { onClick(p) })
+                }
+            }
+            if (empty) NoGuideBlock()
+        },
+        modifier = modifier.clipToBounds(),
+    ) { measurables, constraints ->
+        val height = constraints.maxHeight
+        val placeables = measurables.mapIndexed { i, measurable ->
+            val p = shown.getOrNull(i)
+            val width = if (p == null) constraints.maxWidth else timeline.x(p.stop).roundToInt() - timeline.x(p.start).roundToInt()
+            measurable.measure(Constraints.fixed(width.coerceAtLeast(1), height))
+        }
+        layout(constraints.maxWidth, height) {
+            val offset = timeline.offset.roundToInt()
+            placeables.forEachIndexed { i, placeable ->
+                val p = shown.getOrNull(i)
+                placeable.place(if (p == null) 0 else timeline.x(p.start).roundToInt() - offset, 0)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProgrammeBlock(
+    p: Programme,
+    timeline: GuideTimeline,
+    clock: Long,
+    catchup: Boolean,
+    focus: Modifier,
+    onClick: () -> Unit,
+) {
+    val time = rememberTimeFormatter()
+    val past = p.stop <= clock
+    val live = p.start <= clock && !past
+    val left = timeline.x(p.start).roundToInt()
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(end = 1.dp, bottom = 1.dp)
+            .background(
+                when {
+                    live -> Palette.SelectedChip
+                    past -> Palette.Panel
+                    else -> Palette.Surface
+                },
+                CellShape,
+            )
+            .clip(CellShape)
+            .onFocusChanged { focused = it.hasFocus }
+            .then(focus)
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            Modifier
+                .stickToLeftEdge { (timeline.offset.roundToInt() - left).coerceAtLeast(0) }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (catchup) {
+                    Icon(
+                        Icons.Filled.Replay,
+                        contentDescription = "Can be watched back",
+                        tint = Palette.TextSecondary,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    p.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (live) FontWeight.Medium else FontWeight.Normal,
+                    color = when {
+                        !past -> Palette.TextPrimary
+                        focused -> Palette.TextFocused
+                        else -> Palette.TextSecondary
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                "${time(p.start)} – ${time(p.stop)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (focused) Palette.TextFocused else Palette.TextMuted,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** Keeps a programme's title in view while the start of its block is scrolled off to the left. */
+private fun Modifier.stickToLeftEdge(hiddenPx: () -> Int): Modifier = layout { measurable, constraints ->
+    val hidden = hiddenPx().coerceAtMost(constraints.maxWidth)
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth - hidden))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(hidden, 0) }
+}
+
+private fun Modifier.fadeBottom(): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        drawRect(Brush.verticalGradient(0.75f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+    }
+
+@Composable
+private fun NoGuideBlock() {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(bottom = 1.dp)
+            .background(Palette.Panel, CellShape)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text("No programme information", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted, maxLines = 1)
+    }
+}
+
+@Composable
+private fun TimeRuler(timeline: GuideTimeline, modifier: Modifier) {
+    val time = rememberTimeFormatter()
+    val window = timeline.window
+    val marks = remember(window) {
+        val first = timeline.from + Math.floorDiv(window.first - timeline.from + HALF_HOUR_MS - 1, HALF_HOUR_MS) * HALF_HOUR_MS
+        generateSequence(first) { it + HALF_HOUR_MS }.takeWhile { it < window.last }.toList()
+    }
+    Layout(
+        content = {
+            marks.forEach { mark ->
+                key(mark) { Text(time(mark), style = MaterialTheme.typography.labelSmall, color = Palette.TextMuted, maxLines = 1) }
+            }
+        },
+        modifier = modifier
+            .clipToBounds()
+            .drawBehind {
+                marks.forEach { mark ->
+                    val x = timeline.x(mark) - timeline.offset
+                    drawLine(Palette.Divider, Offset(x, size.height * 0.55f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
+                }
+            },
+    ) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(Constraints()) }
+        val gap = 6.dp.roundToPx()
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            val offset = timeline.offset.roundToInt()
+            val starts = marks.map { timeline.x(it).roundToInt() - offset + gap }
+            placeables.forEachIndexed { i, placeable ->
+                val pushedBack = (starts.getOrNull(i + 1) ?: Int.MAX_VALUE) - placeable.width - 2 * gap
+                val x = starts[i].coerceAtLeast(gap).coerceAtMost(pushedBack)
+                placeable.placeWithLayer(x, (constraints.maxHeight - placeable.height) / 2) {
+                    alpha = ((x + placeable.width).toFloat() / (placeable.width + gap)).coerceIn(0f, 1f)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProgrammeSheet(vm: MainViewModel, pick: GuidePick, onDismiss: () -> Unit) {
+    val channel = pick.channel
+    val p = pick.programme
+    val time = rememberTimeFormatter()
+    val clock = vm.clock
+    val live = p.start <= clock && p.stop > clock
+    val past = p.stop <= clock
+    val catchup = vm.canCatchUp(channel, p)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Palette.Panel,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ChannelLogo(channel, vm.guideLogo(channel), Modifier.size(width = 48.dp, height = 34.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        channel.name,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Palette.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${dayName(p.start)} · ${time(p.start)} – ${time(p.stop)} · ${(p.stop - p.start) / 60_000} min",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Palette.TextMuted,
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(p.title, style = MaterialTheme.typography.titleLarge)
+            if (live) {
+                ThinProgress(
+                    p.progress(clock),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                )
+            }
+            p.description?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Palette.TextSecondary,
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .heightIn(max = 220.dp)
+                        .verticalScroll(rememberScrollState()),
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    live -> {
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                vm.watchLive(channel)
+                            },
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Watch live")
+                        }
+                        if (catchup) {
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    vm.playCatchup(channel, p)
+                                },
+                            ) {
+                                Icon(Icons.Filled.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("From start")
+                            }
+                        }
+                    }
+                    catchup -> Button(
+                        onClick = {
+                            onDismiss()
+                            vm.playCatchup(channel, p)
+                        },
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Play")
+                    }
+                    else -> Text(
+                        when {
+                            !past -> startsIn(p.start, clock, time)
+                            channel.catchupDays > 0 -> "Older than the channel's ${plural(channel.catchupDays, "day")} of recordings"
+                            else -> "This channel doesn't keep past programmes"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Palette.TextMuted,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun startsIn(start: Long, now: Long, time: (Long) -> String): String {
+    val minutes = (start - now + 59_999) / 60_000
+    return when {
+        minutes < 60 -> "Starts in $minutes min"
+        dayName(start) == "Today" -> "Starts at ${time(start)}"
+        else -> "${dayName(start)} at ${time(start)}"
+    }
+}
+
+private fun localDate(time: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
+
+private fun startOfDay(day: LocalDate, zone: ZoneId): Long = day.atStartOfDay(zone).toInstant().toEpochMilli()

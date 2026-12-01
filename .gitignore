@@ -1,0 +1,47 @@
+# Secrets: the release keystore folder and any key material
+signing/
+*.jks
+*.keystore
+*.p12
+keystore.properties
+
+# Machine-specific files and build output
+local.properties
+.gradle/
+.kotlin/
+build/
+*/build/
+.idea/
+*.iml
+.DS_Store
+.cxx/
+.externalNativeBuild/
+captures/
+*.apk
+*.aab
+*.log
+
+# Git worktrees
+.worktrees/
+
+# Dev media in .devtest/ (scripts and small text fixtures stay tracked)
+.devtest/xtream/
+.devtest/**/*.png
+.devtest/**/*.jpg
+.devtest/**/*.jpeg
+.devtest/**/*.webp
+.devtest/**/*.ts
+.devtest/**/*.m2ts
+.devtest/**/*.mkv
+.devtest/**/*.mp4
+.devtest/**/*.mov
+.devtest/**/*.webm
+.devtest/**/*.m4a
+.devtest/**/*.aac
+.devtest/**/*.ac3
+.devtest/**/*.eac3
+.devtest/**/*.dts
+.devtest/**/*.mp2
+.devtest/**/*.mp3
+.devtest/**/*.wav
+.devtest/**/*.flac

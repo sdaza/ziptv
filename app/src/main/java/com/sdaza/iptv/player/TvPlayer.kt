@@ -33,6 +33,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DecoderCounters
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioCapabilities
@@ -82,6 +83,18 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
 
     val player: ExoPlayer = ExoPlayer.Builder(context, Renderers(context) { passthrough })
         .setTrackSelector(trackPicker)
+        // Less video in before starting than the defaults, for channels that start sooner; more after running dry, so a
+        // stream that can't keep up doesn't stall again straight away.
+        .setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                    START_BUFFER_MS,
+                    RESTART_BUFFER_MS,
+                )
+                .build(),
+        )
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -780,5 +793,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         const val MAX_RETRIES = 3
         const val RETRY_DELAY_MS = 1_500L
         const val STABLE_MS = 10_000L
+        const val START_BUFFER_MS = 1_000
+        const val RESTART_BUFFER_MS = 2_500
     }
 }

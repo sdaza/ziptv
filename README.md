@@ -1,0 +1,155 @@
+<p align="center"><img src="docs/banner.png" alt="ziptv" width="640"></p>
+
+# ziptv
+
+An IPTV player for Android TV, phones and tablets. Add your provider's M3U link or Xtream Codes login: ziptv lists
+your channels with a TV guide, plays them with Media3 (ExoPlayer) and, for Xtream accounts, also browses the
+provider's movies and shows.
+
+ziptv doesn't come with any channels. You need a playlist from an IPTV provider.
+
+## Screenshots
+
+On a TV: channels with a live preview, the TV guide, the player and movies.
+
+<p align="center">
+  <img src="docs/screenshots/tv-channels.jpg" width="49%" alt="Channels in a group, with what's on and a live preview">
+  <img src="docs/screenshots/tv-guide.jpg" width="49%" alt="The TV guide">
+  <img src="docs/screenshots/tv-player.jpg" width="49%" alt="The player, showing the programme and what's next">
+  <img src="docs/screenshots/tv-movies.jpg" width="49%" alt="Movies, with posters and ratings">
+</p>
+
+On a phone: channels, the TV guide and movies.
+
+<p align="center">
+  <img src="docs/screenshots/phone-channels.jpg" width="30%" alt="Channels on a phone, with the player above">
+  <img src="docs/screenshots/phone-guide.jpg" width="30%" alt="The TV guide on a phone">
+  <img src="docs/screenshots/phone-movies.jpg" width="30%" alt="Movies on a phone">
+</p>
+
+The screenshots use the test server in `.devtest/`, so the channels, posters and video are placeholders.
+
+## Features
+
+- **Live TV** from an M3U/M3U8 link or an Xtream Codes account, with favorites, recently watched, search, channels
+  you can reorder, and groups you can reorder, hide or block behind a PIN. Adult groups start blocked.
+- **TV guide** from XMLTV: what's on now and next for each channel, and a full guide grid. The guide comes from the
+  playlist or the Xtream server unless you set your own.
+- **Catch-up** for past programmes on channels whose provider keeps an archive.
+- **Movies and shows** from Xtream accounts, with details, seasons, episodes and Continue watching.
+- **Made for the remote** on Android TV and Google TV, and for touch on phones and tablets.
+- **Playback** with audio and subtitle tracks, zoom, a sleep timer, picture-in-picture, background audio with media
+  controls, and Chromecast.
+- **Home theater** options: match the TV's refresh rate to the video, and send Dolby and DTS sound to an AV receiver
+  or soundbar. Sound the device can't decode is decoded with FFmpeg.
+- **Backup** of favorites, channel order, groups and viewing progress (and, if you choose, the login) to a file you
+  can restore on another device.
+
+## Install
+
+ziptv isn't on Google Play: you download its app file, `ziptv.apk`, and install it.
+
+**Phone or tablet**
+
+1. On the phone or tablet, open the [latest release](https://github.com/sdaza/ziptv/releases/latest) and tap
+   **ziptv.apk** to download it.
+2. Open the download and tap **Install**. The first time, Android asks you to let your browser install apps: tap
+   **Settings**, turn on **Allow from this source**, go back and tap **Install**.
+
+**Android TV or Google TV**
+
+1. On the TV, install the free [Downloader](https://play.google.com/store/apps/details?id=com.esaba.downloader) app
+   from Google Play.
+2. Open Downloader, type `github.com/sdaza/ziptv/releases/latest/download/ziptv.apk` and select **Go**.
+3. When the download finishes, select **Install**. The first time, the TV asks you to let Downloader install apps:
+   turn it on, go back and select **Install**. On Google TV, if that option is missing, first turn on developer
+   options: in **Settings → System → About**, select **Android TV OS build** seven times.
+
+Then open ziptv and add your playlist. If Google Play Protect warns that it doesn't know the app, choose to install it
+anyway: ziptv isn't on Google Play, so Play Protect hasn't seen it.
+
+To update, install the new `ziptv.apk` the same way; your channels and settings stay. ziptv needs Android 8.0 or later
+on an ARM device, which covers nearly every TV, TV box, phone and tablet.
+
+<details>
+<summary>Installing from a computer, and checking a download</summary>
+
+With [adb](https://developer.android.com/tools/adb), after turning on developer options and USB or network debugging
+on the device:
+
+```sh
+adb connect <tv-ip-address>   # for network debugging
+adb install -r ziptv.apk
+```
+
+Each release lists the APK's SHA-256 and includes it as `ziptv.apk.sha256`:
+
+```sh
+shasum -a 256 -c ziptv.apk.sha256   # sha256sum -c on Linux
+```
+
+Releases are signed with the certificate whose SHA-256 is
+`d4e860b918212b6b34b2b8fd4a500f0cc55bfc9409e86c43a271eb99bcddcef4`, which `apksigner verify --print-certs` shows.
+
+</details>
+
+## Adding a playlist
+
+- **M3U link:** paste the playlist URL. Leave the guide URL empty to use the one the playlist names (`url-tvg` or
+  `x-tvg-url`).
+- **Xtream Codes:** the server address with its port, such as `http://provider.example:8080`, and your username and
+  password. Channels, guide, catch-up, movies and shows all come from the account, and Settings → Subscription shows
+  when it expires.
+- **Advanced options:** a name for the playlist, a user agent for providers that require one, and Live TV only to skip
+  a playlist's movies and series.
+
+## Building from source
+
+You need JDK 17 and the Android SDK with platform 35; Android Studio comes with both.
+
+```sh
+git clone https://github.com/sdaza/ziptv.git
+cd ziptv
+./gradlew testDebugUnitTest   # unit tests
+./gradlew assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
+```
+
+`./gradlew assembleRelease` signs with the release key in `signing/iptv.keystore` if you have it, and with your debug
+key otherwise. Android only updates an app with an APK signed by the same key, so to replace a release with your own
+build, back up its settings, uninstall it and restore them.
+
+### Testing without a provider
+
+`.devtest/` has the tools used during development:
+
+- `xtream_server.py` is a mock Xtream Codes server on port 8799 with about 15,500 generated channels, movies, shows
+  and a guide. From the Android emulator it's at `http://10.0.2.2:8799`, username `demo`, password `demo`. Run
+  `make_xtream.py` first to build its media; it needs `ffmpeg`.
+- `make_fixtures.py` writes a small M3U playlist and guide for the same server.
+- `ui.py` and `audio.py` drive and check the emulator over adb.
+
+## Releases
+
+GitHub Actions builds every release ([`release.yml`](.github/workflows/release.yml)):
+
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts` and commit.
+2. Tag the commit with the version and push both:
+   ```sh
+   git tag v2.9.3
+   git push origin main v2.9.3
+   ```
+3. The workflow runs the unit tests, builds the APK with the release key, checks its certificate and publishes the
+   release with the APK, its checksum and the commits since the previous tag.
+
+The release key comes from the `RELEASE_KEYSTORE_BASE64` repository secret, which you can set with
+`base64 -i signing/iptv.keystore | gh secret set RELEASE_KEYSTORE_BASE64`. Every push to `main` and every pull
+request also runs the unit tests, lint and both builds ([`ci.yml`](.github/workflows/ci.yml)).
+
+## License
+
+ziptv is free software under the [GNU General Public License v3.0](LICENSE). It decodes sound with FFmpeg through
+Jellyfin's [media3-ffmpeg-decoder](https://github.com/jellyfin/jellyfin-androidx-media) (GPL-3.0), builds on
+AndroidX Media3, OkHttp, Coil, Gson and Reorderable (Apache 2.0), and casts with Google Play services.
+
+ziptv is only a player. It doesn't provide, host or link to any channels and isn't affiliated with any IPTV
+provider.

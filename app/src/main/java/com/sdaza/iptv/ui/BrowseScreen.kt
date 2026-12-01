@@ -384,6 +384,7 @@ private fun SectionBar(vm: MainViewModel) {
     Row(
         Modifier
             .fillMaxWidth()
+            .messagesAbove()
             .background(Palette.Panel)
             .navigationBarsPadding()
             .height(56.dp),

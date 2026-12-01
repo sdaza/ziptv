@@ -28,10 +28,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
@@ -48,7 +50,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -204,14 +208,35 @@ private fun AppSnackbar(data: SnackbarData) {
     }
 }
 
-/** Where on screen the live channel's bar is while a phone shows one, for messages to come up above it. */
+/**
+ * Where on screen the bars along a phone's bottom edge are (the live channel's, the sections'), for messages to come up
+ * above the highest.
+ */
 @Stable
 class BarAnchor {
-    /** The bar's top edge, in pixels from the top of the app. */
-    var top by mutableStateOf<Float?>(null)
+    private val tops = mutableStateMapOf<Any, Float>()
+
+    /** The highest bar's top edge, in pixels from the top of the app. */
+    val top: Float? get() = tops.values.minOrNull()
+
+    fun place(bar: Any, top: Float?) {
+        when {
+            top == null -> tops.remove(bar)
+            tops[bar] != top -> tops[bar] = top
+        }
+    }
 }
 
 val LocalBarAnchor = staticCompositionLocalOf { BarAnchor() }
+
+/** Marks a bar along the bottom of a phone's screen, for messages to come up above it. */
+@Composable
+fun Modifier.messagesAbove(): Modifier {
+    val anchor = LocalBarAnchor.current
+    val bar = remember { Any() }
+    DisposableEffect(anchor) { onDispose { anchor.place(bar, null) } }
+    return onGloballyPositioned { anchor.place(bar, it.positionInRoot().y) }
+}
 
 /**
  * On TV, the remote's media keys work the live channel playing on behind every screen, as they do in its full screen.

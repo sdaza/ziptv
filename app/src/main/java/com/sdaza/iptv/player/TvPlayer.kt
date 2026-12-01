@@ -33,6 +33,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DecoderCounters
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -175,6 +176,9 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
     }
     // Only a stream that keeps playing counts as recovered; one that plays for a moment and ends must not retry forever.
     private val resetRetries = Runnable { retries = 0 }
+    private val firstFrameCheck = Runnable { checkFirstFrame() }
+    /** A new decoder came for this stream already: one that shows nothing twice won't be helped by a third. */
+    private var decoderReplaced = false
 
     private var castContext: CastContext? = null
     private var castSession: CastSession? = null
@@ -309,6 +313,17 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
                 tuneLog.firstFrame()
             }
 
+            override fun onVideoInputFormatChanged(
+                eventTime: AnalyticsListener.EventTime,
+                format: Format,
+                decoderReuseEvaluation: DecoderReuseEvaluation?,
+            ) {
+                val evaluation = decoderReuseEvaluation ?: return
+                if (evaluation.discardReasons and DecoderReuseEvaluation.DISCARD_REASON_APP_OVERRIDE == 0) return
+                val old = evaluation.oldFormat
+                tuneLog.newDecoder("${old.width}x${old.height} to ${format.width}x${format.height}")
+            }
+
             override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
                 tuneLog.audioPlaying()
             }
@@ -341,6 +356,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         userAgent = defaultUserAgent
         forceHls = false
         retries = 0
+        decoderReplaced = false
         error = null
         reconnecting = null
         ended = false
@@ -491,6 +507,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         tuneLog.leave()
         handler.removeCallbacks(retry)
         handler.removeCallbacks(resetRetries)
+        handler.removeCallbacks(firstFrameCheck)
         retryPending = false
         reconnecting = null
         remote?.stop()
@@ -513,6 +530,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
     fun release() {
         handler.removeCallbacks(retry)
         handler.removeCallbacks(resetRetries)
+        handler.removeCallbacks(firstFrameCheck)
         retryPending = false
         remote?.unregisterCallback(remoteStatus)
         castContext?.let {
@@ -542,6 +560,30 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         setSource(stream, startPositionMs)
         player.prepare()
         player.playWhenReady = true
+        handler.removeCallbacks(firstFrameCheck)
+        handler.postDelayed(firstFrameCheck, FIRST_FRAME_MS)
+    }
+
+    /**
+     * Still no first frame, with seconds of video in and somewhere to show it: a decoder can take a stream and never
+     * show it, as on the emulator with a TS channel after an MKV one. Stopping the player releases the decoder, and the
+     * stream opens again with a new one.
+     */
+    private fun checkFirstFrame() {
+        val s = stream ?: return
+        if (casting || !tuning || error != null || retryPending || decoderReplaced) return
+        val buffered = player.totalBufferedDuration
+        val surface = player.surfaceSize
+        if (buffered < STUCK_BUFFER_MS || surface.width <= 0 || !player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) {
+            handler.postDelayed(firstFrameCheck, FIRST_FRAME_RECHECK_MS)
+            return
+        }
+        decoderReplaced = true
+        tuneLog.stuck("no frame with ${buffered}ms in: new decoder")
+        Log.w(TAG, "No first frame with $buffered ms buffered; starting over with a new decoder")
+        val position = player.currentPosition
+        player.stop()
+        prepare(s, if (s.live) 0 else position)
     }
 
     private fun setSource(stream: Stream, startPositionMs: Long) {
@@ -600,6 +642,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         client.registerCallback(remoteStatus)
         handler.removeCallbacks(retry)
         handler.removeCallbacks(resetRetries)
+        handler.removeCallbacks(firstFrameCheck)
         retryPending = false
         reconnecting = null
         val s = stream
@@ -831,5 +874,9 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         const val READ_TIMEOUT_MS = 20_000
         const val START_BUFFER_MS = 1_000
         const val RESTART_BUFFER_MS = 2_500
+        const val FIRST_FRAME_MS = 4_000L
+        const val FIRST_FRAME_RECHECK_MS = 1_000L
+        /** Twice what playback starts with: by then a working decoder has shown a frame. */
+        const val STUCK_BUFFER_MS = 2 * START_BUFFER_MS
     }
 }

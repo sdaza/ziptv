@@ -135,4 +135,21 @@ class TuneLogTest {
             lines,
         )
     }
+
+    @Test
+    fun aReplacedOrStuckDecoderIsTimedFromTheRequest() {
+        now = 2_000
+        tuneLog.start(1009)
+        now = 2_120
+        tuneLog.newDecoder("640x360 to 480x360")
+        now = 6_000
+        tuneLog.stuck("no frame with 2500ms in: new decoder")
+        assertEquals(
+            listOf(
+                "decoder ch=1009 at=120ms new: 640x360 to 480x360",
+                "stuck ch=1009 at=4000ms no frame with 2500ms in: new decoder",
+            ),
+            lines,
+        )
+    }
 }

@@ -114,6 +114,12 @@ internal class TuneLog(
         log("stuck ch=$number at=${elapsed()}ms $detail")
     }
 
+    /** The video decoder was replaced rather than kept for the channel; [detail] says what for. */
+    fun newDecoder(detail: String) {
+        val number = channel ?: return
+        log("decoder ch=$number at=${elapsed()}ms new: $detail")
+    }
+
     /** The channel is left: stopped, or another one asked for. */
     fun leave() {
         val number = channel ?: return

@@ -15,6 +15,8 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 
 /**
  * Sound in [mimeType] may go to the audio output as it is: decoded sound always, and with [passthrough] on Dolby and DTS
@@ -24,7 +26,8 @@ internal fun outputTakes(mimeType: String?, passthrough: Boolean): Boolean = pas
 
 /**
  * The device's own decoders, then FFmpeg's for the sound they can't decode: many TV boxes, the Shield among them, have
- * no Dolby or DTS decoder. Sound goes out undecoded only while [passthrough] is on.
+ * no Dolby or DTS decoder. Sound goes out undecoded only while [passthrough] is on. Video gets a new decoder for a
+ * picture of another size.
  */
 @OptIn(UnstableApi::class)
 internal class Renderers(context: Context, private val passthrough: () -> Boolean) : DefaultRenderersFactory(context) {
@@ -54,6 +57,39 @@ internal class Renderers(context: Context, private val passthrough: () -> Boolea
         )
         // In Media3 1.5 an audio renderer takes over its sink's listener, so FFmpeg's can't share the platform one's.
         out += FfmpegAudioRenderer(eventHandler, eventListener, DefaultAudioSink.Builder(context).build())
+    }
+
+    override fun buildVideoRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        eventHandler: Handler,
+        eventListener: VideoRendererEventListener,
+        allowedVideoJoiningTimeMs: Long,
+        out: ArrayList<Renderer>,
+    ) {
+        super.buildVideoRenderers(
+            context,
+            extensionRendererMode,
+            mediaCodecSelector,
+            enableDecoderFallback,
+            eventHandler,
+            eventListener,
+            allowedVideoJoiningTimeMs,
+            out,
+        )
+        val platform = out.indexOfFirst { it is MediaCodecVideoRenderer }
+        if (platform < 0) return
+        out[platform] = FreshDecoderVideoRenderer(
+            context,
+            codecAdapterFactory,
+            mediaCodecSelector,
+            allowedVideoJoiningTimeMs,
+            enableDecoderFallback,
+            eventHandler,
+            eventListener,
+        )
     }
 }
 

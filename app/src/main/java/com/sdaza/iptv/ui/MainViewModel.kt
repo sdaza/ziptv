@@ -1407,16 +1407,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // region Groups, favorites, order and parental lock
 
-    fun selectGroup(target: GroupSel) {
+    /** Shows [target], which the app reopens in next time if [keep]: not a group passed on the way out of the app. */
+    fun selectGroup(target: GroupSel, keep: Boolean = true) {
         if (reordering) return
         searching = false
         query = ""
         val key = lockKey(target)
         if (key != null && key in blocked && key != openedLockedGroup) {
-            requirePin("Enter PIN to open “${groupKeyName(key)}”") { showGroup(target) }
+            requirePin("Enter PIN to open “${groupKeyName(key)}”") { showGroup(target, keep) }
             return
         }
-        showGroup(target)
+        showGroup(target, keep)
     }
 
     /** Shows [target] as the remote rests on it in the group menu. A blocked group waits for OK and its PIN. */
@@ -1427,7 +1428,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         showGroup(target)
     }
 
-    private fun showGroup(target: GroupSel) {
+    private fun showGroup(target: GroupSel, keep: Boolean = true) {
         val key = lockKey(target)
         val locked = key != null && key in blocked
         openedLockedGroup = if (locked) key else null
@@ -1437,7 +1438,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             else -> {
                 selection = target
                 scrollRequest = 0
-                if (!locked) prefs.lastGroup = encodeSelection(target)
+                if (keep && !locked) prefs.lastGroup = encodeSelection(target)
             }
         }
         validateSelection()
@@ -1915,8 +1916,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun exitFullscreen() {
         zapBurst.pending?.let { play(it, zapList) }
         fullscreen = false
-        val playing = current ?: return
-        val index = listChannels.positionOf(playing)
+        current?.let(::scrollTo)
+    }
+
+    /** Scrolls the channel list to [channel], where it's in the list, for the remote to start on it there. */
+    private fun scrollTo(channel: Channel) {
+        val index = listChannels.positionOf(channel)
         if (index >= 0) scrollRequest = index
     }
 
@@ -2013,6 +2018,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!resumeLast || current != null || vodNow != null || screen != Screen.Browse || section != Section.Live) return
         val last = recentChannels.firstOrNull() ?: return
         play(last, listFor(last))
+        scrollTo(last)
     }
 
     /** Puts [channel] first in Recent; a channel that was only zapped past leaves Recent as it was before. */

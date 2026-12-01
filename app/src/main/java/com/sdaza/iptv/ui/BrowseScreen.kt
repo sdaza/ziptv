@@ -416,7 +416,10 @@ private fun SectionBar(vm: MainViewModel) {
     }
 }
 
-/** Back from a group shows all channels; from there it takes a second press within a few seconds to leave the app. */
+/**
+ * Back from a group shows all channels, though the app reopens in the group; from there it takes a second press within
+ * a few seconds to leave the app.
+ */
 @Composable
 private fun LiveBackHandler(vm: MainViewModel) {
     var exitArmed by remember { mutableStateOf(false) }
@@ -432,7 +435,7 @@ private fun LiveBackHandler(vm: MainViewModel) {
             exitArmed = true
             vm.showMessage("Press back again to exit")
         } else {
-            vm.selectGroup(GroupSel.All)
+            vm.selectGroup(GroupSel.All, keep = false)
         }
     }
 }

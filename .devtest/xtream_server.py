@@ -2,10 +2,13 @@
 
 Serves ~15,500 live channels in 62 categories, movies and shows with details, an XMLTV guide, endless-ish
 live MPEG-TS streams (the connection closes after each 90 s loop, like flaky real servers) and a seekable MP4.
+`XTREAM_PORT=8800 python3 xtream_server.py` serves it on another port.
 """
 import json
+import os
 import random
 import re
+import socket
 import struct
 import sys
 import time
@@ -18,7 +21,8 @@ from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).parent
 MEDIA = HERE / "xtream"
-HOST = "http://10.0.2.2:8799"
+PORT = int(os.environ.get("XTREAM_PORT", "8799"))
+HOST = f"http://10.0.2.2:{PORT}"
 USER, PASS = "demo", "demo"
 LOG = open(HERE / "xtream_requests.log", "a", buffering=1)
 random.seed(11)
@@ -70,6 +74,19 @@ live_cat_json.append({"category_id": audio_cat, "category_name": "ZZ Audio test"
 for i, (label, _) in enumerate(AUDIO_TEST):
     live_streams.append({"num": AUDIO_ID + i, "name": f"Audio {label}", "stream_type": "live", "stream_id": AUDIO_ID + i,
                          "stream_icon": "", "epg_channel_id": None, "added": "1700000000", "category_id": audio_cat,
+                         "custom_sid": "", "tv_archive": 0, "direct_source": ""})
+# Channels that fail, to see how the app copes: an HTTP error, a server that takes the connection but never answers,
+# and streams that play for FAIL_AFTER_S and then close, reset the connection, or go silent leaving it open.
+FAILURE_TEST = [("HTTP 404", "404"), ("no answer", "hang"), ("closes after 6 s", "drop"),
+                ("resets after 6 s", "reset"), ("goes silent after 6 s", "stall")]
+FAIL_ID = 96001
+FAIL_AFTER_S = 6
+HANG_S = 120
+fail_cat = str(len(live_categories) + 2)
+live_cat_json.append({"category_id": fail_cat, "category_name": "ZZ Failure test", "parent_id": 0})
+for i, (label, _) in enumerate(FAILURE_TEST):
+    live_streams.append({"num": FAIL_ID + i, "name": f"Fail: {label}", "stream_type": "live", "stream_id": FAIL_ID + i,
+                         "stream_icon": "", "epg_channel_id": None, "added": "1700000000", "category_id": fail_cat,
                          "custom_sid": "", "tv_archive": 0, "direct_source": ""})
 
 # ---- movies -----------------------------------------------------------------------------------------------
@@ -259,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
             body = {"user_info": {"username": USER, "password": PASS, "message": "", "auth": 1, "status": "Active",
                                   "exp_date": "1893456000", "is_trial": "0", "active_cons": "0",
                                   "max_connections": "2", "allowed_output_formats": ["m3u8", "ts", "rtmp"]},
-                    "server_info": {"url": "10.0.2.2", "port": "8799", "server_protocol": "http",
+                    "server_info": {"url": "10.0.2.2", "port": str(PORT), "server_protocol": "http",
                                     "timezone": "America/New_York", "timestamp_now": int(time.time())}}
             return self.send_bytes(json.dumps(body).encode(), "application/json")
         if action == "get_live_streams" and (MEDIA / "slow").exists():
@@ -323,6 +340,13 @@ class Handler(BaseHTTPRequestHandler):
         if (user, password) != (USER, PASS):
             return self.send_bytes(b"denied", "text/plain", 403)
         audio = AUDIO_TEST[sid - AUDIO_ID][1] if 0 <= sid - AUDIO_ID < len(AUDIO_TEST) else None
+        fail = FAILURE_TEST[sid - FAIL_ID][1] if 0 <= sid - FAIL_ID < len(FAILURE_TEST) else None
+        if fail == "404":
+            return self.send_bytes(b"not found", "text/plain", 404)
+        if fail == "hang":
+            self.close_connection = True
+            time.sleep(HANG_S)
+            return
         if audio:
             data = (MEDIA / "audio" / audio).read_bytes()
         else:
@@ -334,9 +358,18 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         rate = len(data) / 90 * 1.25
         chunk = 188 * 256
+        started = time.time()
         for i in range(0, len(data), chunk):
+            if fail and time.time() - started >= FAIL_AFTER_S:
+                break
             self.wfile.write(data[i:i + chunk])
             time.sleep(chunk / rate)
+        if fail == "reset":
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            self.connection.close()
+            raise ConnectionResetError
+        if fail == "stall":
+            time.sleep(HANG_S)
 
     def file_range(self, path: Path, ctype: str):
         size = path.stat().st_size
@@ -366,4 +399,4 @@ class Handler(BaseHTTPRequestHandler):
 
 
 ThreadingHTTPServer.daemon_threads = True
-ThreadingHTTPServer(("0.0.0.0", 8799), Handler).serve_forever()
+ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

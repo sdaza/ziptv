@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "iptv"
+rootProject.name = "ziptv"
 include(":app")

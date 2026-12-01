@@ -109,9 +109,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -469,12 +467,10 @@ fun MiniPlayer(vm: MainViewModel, modifier: Modifier = Modifier) {
     val channel = vm.current
     if (channel == null || WindowInsets.isImeVisible || isTelevision()) return
     val tv = vm.tv
-    val anchor = LocalBarAnchor.current
-    DisposableEffect(anchor) { onDispose { anchor.top = null } }
     Row(
         modifier
             .fillMaxWidth()
-            .onGloballyPositioned { anchor.top = it.positionInRoot().y }
+            .messagesAbove()
             .background(Palette.Surface)
             .padding(end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

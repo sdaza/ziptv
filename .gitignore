@@ -1,5 +1,6 @@
-# Secrets: the release keystore folder and any key material
-signing/
+# Secrets: the release keystore folder and any key material. No trailing slash here or on .devtest/xtream:
+# worktrees link these folders in, and git doesn't count a link as a folder.
+/signing
 *.jks
 *.keystore
 *.p12
@@ -25,7 +26,7 @@ captures/
 .worktrees/
 
 # Dev media in .devtest/ (scripts and small text fixtures stay tracked)
-.devtest/xtream/
+.devtest/xtream
 .devtest/**/*.png
 .devtest/**/*.jpg
 .devtest/**/*.jpeg

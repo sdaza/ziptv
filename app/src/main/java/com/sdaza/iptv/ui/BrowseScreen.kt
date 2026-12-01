@@ -384,6 +384,7 @@ private fun SectionBar(vm: MainViewModel) {
     Row(
         Modifier
             .fillMaxWidth()
+            .messagesAbove()
             .background(Palette.Panel)
             .navigationBarsPadding()
             .height(56.dp),
@@ -574,7 +575,7 @@ private fun GroupPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                vm.source?.name.orEmpty().ifBlank { "IPTV" },
+                vm.source?.name.orEmpty().ifBlank { "ziptv" },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -821,15 +822,18 @@ private fun GroupMenu(
 
 @Composable
 private fun PanelAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    // Lined up with the group rows above it.
     Row(
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clip(RowShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 13.dp),
+            .padding(start = 8.dp, end = 12.dp, top = 13.dp, bottom = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = Palette.TextSecondary, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Text(label, style = MaterialTheme.typography.bodyMedium, color = Palette.TextSecondary)
     }
 }

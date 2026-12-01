@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val releaseKeystore = rootProject.file("signing/iptv.keystore")
+
 android {
     namespace = "com.sdaza.iptv"
     compileSdk = 35
@@ -20,10 +22,11 @@ android {
     }
 
     signingConfigs {
-        // Android installs an update only if it's signed with the same key as the installed app. This is the key every
-        // version so far was signed with (originally this Mac's debug key): keep a copy of signing/ safe, never share it.
+        // Android installs an update only if it's signed with the same key as the installed app, and every release so
+        // far was signed with this one. It stays out of git: keep a copy of signing/ safe and never share it. The
+        // release workflow restores it from the RELEASE_KEYSTORE_BASE64 secret.
         create("release") {
-            storeFile = rootProject.file("signing/iptv.keystore")
+            storeFile = releaseKeystore
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
@@ -38,7 +41,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName(if (releaseKeystore.exists()) "release" else "debug")
         }
     }
 
@@ -86,6 +89,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.mockwebserver)
     testImplementation(libs.kxml2)
     testImplementation(libs.org.json)
 }

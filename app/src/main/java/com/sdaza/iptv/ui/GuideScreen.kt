@@ -219,7 +219,7 @@ fun GuideScreen(vm: MainViewModel) {
             GuideGrid(
                 vm = vm,
                 timeline = timeline,
-                channelWidth = if (wide) 168.dp else 112.dp,
+                channelWidth = if (wide) 168.dp else 128.dp,
                 onChannel = { channel ->
                     if (roomForPreview) vm.onChannelClick(channel, vm.listChannels) else vm.watchLive(channel)
                 },
@@ -380,6 +380,8 @@ private class WholeRows(private val platform: BringIntoViewSpec, private val row
     }
 }
 
+// Lint doesn't see that the produceState below assigns its value.
+@Suppress("ProduceStateDoesNotAssignValue")
 @Composable
 private fun GuideRow(
     vm: MainViewModel,

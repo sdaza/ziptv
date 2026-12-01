@@ -93,6 +93,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
@@ -168,7 +169,8 @@ fun ChannelLogo(channel: Channel, guideLogo: String?, modifier: Modifier = Modif
                     letterSpacing = 0.5.sp,
                     color = Palette.TextSecondary,
                     textAlign = TextAlign.Center,
-                    maxLines = if (maxHeight >= 34.dp) 2 else 1,
+                    // In pixels: a tile 34dp tall, rounded to whole pixels, can measure just under 34dp.
+                    maxLines = if (constraints.maxHeight >= with(LocalDensity.current) { 34.dp.roundToPx() }) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 3.dp),
                 )

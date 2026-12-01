@@ -1739,7 +1739,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // region Backup
 
-    val backupFileName: String get() = "iptv-backup-${LocalDate.now()}.json"
+    val backupFileName: String get() = "ziptv-backup-${LocalDate.now()}.json"
 
     fun startBackup() = requirePin("Enter PIN to back up settings") { backupDialog = true }
 

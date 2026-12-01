@@ -72,5 +72,6 @@ internal class FreshDecoderVideoRenderer(
  * Whether the decoder for [old] is replaced for [new] though Media3 would keep it, as its [reuse] result says: for the
  * first format of a [newStream] with a picture of another size.
  */
+@OptIn(UnstableApi::class)
 internal fun replacesDecoder(newStream: Boolean, reuse: Int, old: Format, new: Format): Boolean =
     newStream && reuse != DecoderReuseEvaluation.REUSE_RESULT_NO && (old.width != new.width || old.height != new.height)

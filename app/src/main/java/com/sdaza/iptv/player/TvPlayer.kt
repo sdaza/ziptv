@@ -111,6 +111,9 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    /** Which try at getting a stream back this is, as in "Reconnecting 1/3", until it plays again or gives up. */
+    var reconnecting by mutableStateOf<String?>(null)
+        private set
     /** The video surface shows this stream's picture, or the last one's while this one opens: not once stopped or failed. */
     var hasPicture by mutableStateOf(false)
         private set
@@ -220,6 +223,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
                 when (playbackState) {
                     Player.STATE_READY -> {
                         error = null
+                        reconnecting = null
                         handler.postDelayed(resetRetries, STABLE_MS)
                     }
                     Player.STATE_ENDED -> if (stream?.live == true) {
@@ -338,6 +342,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         forceHls = false
         retries = 0
         error = null
+        reconnecting = null
         ended = false
         videoHeight = 0
         videoAspect = 0f
@@ -397,6 +402,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         retryPending = false
         retries = 0
         error = null
+        reconnecting = null
         val client = remote
         when {
             client != null && playingThere(s) -> if (playWhenReady) client.play()
@@ -486,6 +492,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         handler.removeCallbacks(retry)
         handler.removeCallbacks(resetRetries)
         retryPending = false
+        reconnecting = null
         remote?.stop()
         castStream = null
         player.stop()
@@ -546,8 +553,9 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent(stream.userAgent ?: userAgent)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
+            // A live channel that doesn't answer is better retried soon; a movie's server may just be slow to seek.
+            .setConnectTimeoutMs(if (stream.live) LIVE_CONNECT_TIMEOUT_MS else CONNECT_TIMEOUT_MS)
+            .setReadTimeoutMs(if (stream.live) LIVE_READ_TIMEOUT_MS else READ_TIMEOUT_MS)
             .setTransferListener(openedListener(tuneLog.session))
         stream.referrer?.let { http.setDefaultRequestProperties(mapOf("Referer" to it)) }
 
@@ -556,7 +564,9 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
             .setMediaMetadata(metadata)
             .apply { if (forceHls || looksLikeHls(stream.url)) setMimeType(MimeTypes.APPLICATION_M3U8) }
             .build()
-        return DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors).createMediaSource(item)
+        return DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors)
+            .setLoadErrorHandlingPolicy(QuickRetries())
+            .createMediaSource(item)
     }
 
     /** Tells [tuneLog] when a stream opened for its [session] answers; it's called on the loading thread. */
@@ -591,6 +601,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         handler.removeCallbacks(retry)
         handler.removeCallbacks(resetRetries)
         retryPending = false
+        reconnecting = null
         val s = stream
         castStream = s?.takeIf(::playingThere)
         val wasPlaying = s != null && player.playbackState != Player.STATE_IDLE
@@ -686,19 +697,21 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
     }
 
     private fun scheduleRetry(): Boolean {
-        if (stream == null || retries >= MAX_RETRIES) return false
+        if (stream == null || retries >= RETRY_DELAYS_MS.size) return false
         retries++
         retryPending = true
         buffering = true
         tuning = true
-        tuneLog.retry(retries, MAX_RETRIES)
+        reconnecting = "Reconnecting $retries/${RETRY_DELAYS_MS.size}"
+        tuneLog.retry(retries, RETRY_DELAYS_MS.size)
         handler.removeCallbacks(retry)
-        handler.postDelayed(retry, RETRY_DELAY_MS * retries)
+        handler.postDelayed(retry, RETRY_DELAYS_MS[retries - 1])
         return true
     }
 
     private fun fail(message: String) {
         error = message
+        reconnecting = null
         noPicture()
         tuneLog.failed(message)
     }
@@ -809,9 +822,13 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
     private companion object {
         const val TAG = "TvPlayer"
         const val CAST_FAILED = "The Chromecast couldn't play this stream"
-        const val MAX_RETRIES = 3
-        const val RETRY_DELAY_MS = 1_500L
+        /** How long the player waits before each try at getting a stream back. */
+        val RETRY_DELAYS_MS = longArrayOf(500, 1_500, 3_000)
         const val STABLE_MS = 10_000L
+        const val LIVE_CONNECT_TIMEOUT_MS = 8_000
+        const val LIVE_READ_TIMEOUT_MS = 10_000
+        const val CONNECT_TIMEOUT_MS = 15_000
+        const val READ_TIMEOUT_MS = 20_000
         const val START_BUFFER_MS = 1_000
         const val RESTART_BUFFER_MS = 2_500
     }

@@ -1488,7 +1488,13 @@ internal fun PreviewPlayer(vm: MainViewModel, modifier: Modifier, focus: Preview
                     },
                 ),
         )
-        PlayerStatus(vm.tv.buffering, vm.tv.error, onRetry = vm::retryPlayback, tuningTo = vm.tuningTo?.name)
+        PlayerStatus(
+            vm.tv.buffering,
+            vm.tv.error,
+            onRetry = vm::retryPlayback,
+            tuningTo = vm.tuningTo?.name,
+            reconnecting = vm.tv.reconnecting,
+        )
         Row(
             Modifier
                 .align(Alignment.TopEnd)

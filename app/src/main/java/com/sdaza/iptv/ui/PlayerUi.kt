@@ -558,10 +558,17 @@ fun LivePlayPause(vm: MainViewModel, tint: Color, modifier: Modifier = Modifier)
 
 /**
  * What the player is up to, over its video: the [error] it stopped at; or the channel it's [tuningTo] named over the
- * last one's picture, dimmed; or a spinner, once [buffering] lasts long enough to need one.
+ * last one's picture, dimmed; or a spinner, once [buffering] lasts long enough to need one. Which try at [reconnecting]
+ * it is goes under either.
  */
 @Composable
-fun BoxScope.PlayerStatus(buffering: Boolean, error: String?, onRetry: () -> Unit, tuningTo: String? = null) {
+fun BoxScope.PlayerStatus(
+    buffering: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    tuningTo: String? = null,
+    reconnecting: String? = null,
+) {
     val spinner = spinnerShown(buffering)
     when {
         error != null -> Column(
@@ -596,15 +603,9 @@ fun BoxScope.PlayerStatus(buffering: Boolean, error: String?, onRetry: () -> Uni
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            // Kept for the spinner whether or not it shows, so the name stays put when it comes.
-            Box(
-                Modifier
-                    .padding(top = 16.dp)
-                    .size(32.dp),
-            ) {
-                if (spinner) CircularProgressIndicator(Modifier.fillMaxSize(), color = Color.White, strokeWidth = 2.dp)
-            }
+            Waiting(spinner, reconnecting, Modifier.padding(top = 16.dp))
         }
+        reconnecting != null -> Waiting(spinner, reconnecting, Modifier.align(Alignment.Center))
         spinner -> CircularProgressIndicator(
             Modifier
                 .align(Alignment.Center)
@@ -612,6 +613,27 @@ fun BoxScope.PlayerStatus(buffering: Boolean, error: String?, onRetry: () -> Uni
             color = Color.White,
             strokeWidth = 2.dp,
         )
+    }
+}
+
+/**
+ * The [spinner], in room kept for it whether or not it shows, so what's around stays put when it comes; and beside it,
+ * not under, which try at [reconnecting] this is: a small player has no height to spare.
+ */
+@Composable
+private fun Waiting(spinner: Boolean, reconnecting: String?, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(32.dp)) {
+            if (spinner) CircularProgressIndicator(Modifier.fillMaxSize(), color = Color.White, strokeWidth = 2.dp)
+        }
+        if (reconnecting != null) {
+            Text(
+                reconnecting,
+                modifier = Modifier.padding(start = 12.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Palette.TextSecondary,
+            )
+        }
     }
 }
 
@@ -793,7 +815,13 @@ fun FullscreenPlayer(vm: MainViewModel) {
             },
     ) {
         VideoSurface(vm.tv, Modifier.fillMaxSize(), resize?.mode ?: AspectRatioFrameLayout.RESIZE_MODE_FIT)
-        PlayerStatus(vm.tv.buffering, vm.tv.error, onRetry = vm::retryPlayback, tuningTo = vm.tuningTo?.name)
+        PlayerStatus(
+            vm.tv.buffering,
+            vm.tv.error,
+            onRetry = vm::retryPlayback,
+            tuningTo = vm.tuningTo?.name,
+            reconnecting = vm.tv.reconnecting,
+        )
         AnimatedVisibility(
             visible = overlayVisible,
             enter = fadeIn(),
@@ -1073,7 +1101,7 @@ fun VodPlayer(vm: MainViewModel) {
             },
     ) {
         VideoSurface(tv, Modifier.fillMaxSize(), resize?.mode ?: AspectRatioFrameLayout.RESIZE_MODE_FIT)
-        PlayerStatus(tv.buffering, tv.error, onRetry = vm::retryPlayback)
+        PlayerStatus(tv.buffering, tv.error, onRetry = vm::retryPlayback, reconnecting = tv.reconnecting)
         AnimatedVisibility(
             visible = overlayVisible,
             enter = fadeIn(),

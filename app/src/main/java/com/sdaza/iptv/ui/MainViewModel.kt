@@ -2052,7 +2052,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val userAgent: String get() = source?.effectiveUserAgent ?: DEFAULT_USER_AGENT
 
-    private fun Channel.stream() = Stream(url, userAgent, referrer, live = true)
+    private fun Channel.stream() = Stream(url, userAgent, referrer, live = true, number = number)
 
     // endregion
 

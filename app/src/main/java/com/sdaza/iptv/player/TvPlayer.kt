@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
@@ -25,9 +26,13 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.TransferListener
+import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioCapabilities
@@ -55,6 +60,8 @@ data class Stream(
     val userAgent: String? = null,
     val referrer: String? = null,
     val live: Boolean = true,
+    /** The live channel's number, for the logs. */
+    val number: Int? = null,
 )
 
 /** An audio or subtitle track of the current stream. */
@@ -132,6 +139,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
     private var stream by mutableStateOf<Stream?>(null)
     private var playRequested by mutableStateOf(false)
     private val frameRateMeter = FrameRateMeter { frameRate = it }
+    private val tuneLog = TuneLog()
     private var metadata = MediaMetadata.EMPTY
     private var userAgent = DEFAULT_USER_AGENT
     private var forceHls = false
@@ -197,7 +205,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
                     }
                     Player.STATE_ENDED -> if (stream?.live == true) {
                         // Live HTTP streams "end" when the server drops the connection.
-                        if (!scheduleRetry()) error = "The stream stopped. Try again in a moment."
+                        if (!scheduleRetry()) fail("The stream stopped. Try again in a moment.")
                     } else {
                         ended = true
                         onEnded?.invoke()
@@ -228,7 +236,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
                     }
                     !scheduleRetry() -> {
                         buffering = false
-                        error = describe(e)
+                        fail(describe(e))
                     }
                 }
             }
@@ -257,6 +265,35 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
             ) {
                 Log.i(TAG, "Audio decoder: $decoderName")
             }
+
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long,
+            ) {
+                Log.i(TAG, "Video decoder: $decoderName (${initializationDurationMs} ms)")
+            }
+
+            override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
+                tuneLog.state(state, player.playWhenReady)
+            }
+
+            override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+                tuneLog.firstFrame()
+            }
+
+            override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
+                tuneLog.audioPlaying()
+            }
+
+            override fun onVideoEnabled(eventTime: AnalyticsListener.EventTime, decoderCounters: DecoderCounters) {
+                tuneLog.videoEnabled(decoderCounters)
+            }
+
+            override fun onVideoDisabled(eventTime: AnalyticsListener.EventTime, decoderCounters: DecoderCounters) {
+                tuneLog.videoDisabled(decoderCounters)
+            }
         })
         Log.i(TAG, "Audio output: ${AudioCapabilities.getCapabilities(context, player.audioAttributes, null)}")
         player.setVideoFrameMetadataListener(frameRateMeter)
@@ -270,6 +307,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
 
     /** Plays [stream], here or on the Chromecast; [metadata] is what it's shown as there and on the lock screen. */
     fun play(stream: Stream, defaultUserAgent: String, startPositionMs: Long = 0, metadata: MediaMetadata = this.metadata) {
+        tuneLog.start(stream.number?.takeIf { stream.live && !casting })
         handler.removeCallbacks(retry)
         retryPending = false
         this.stream = stream
@@ -341,7 +379,10 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         when {
             client != null && playingThere(s) -> if (playWhenReady) client.play()
             client != null -> castLoad(s, if (s.live) 0 else positionMs.takeIf { it > 0 } ?: player.currentPosition)
-            s.live -> prepare(s, 0)
+            s.live -> {
+                if (!tuneLog.active) tuneLog.start(s.number)
+                prepare(s, 0)
+            }
             else -> {
                 player.prepare()
                 player.playWhenReady = playWhenReady
@@ -419,6 +460,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
 
     /** Stops playing, on the Chromecast too while casting. */
     fun stop() {
+        tuneLog.leave()
         handler.removeCallbacks(retry)
         handler.removeCallbacks(resetRetries)
         retryPending = false
@@ -476,6 +518,7 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
+            .setTransferListener(openedListener(tuneLog.session))
         stream.referrer?.let { http.setDefaultRequestProperties(mapOf("Referer" to it)) }
 
         val item = MediaItem.Builder()
@@ -484,6 +527,20 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
             .apply { if (forceHls || looksLikeHls(stream.url)) setMimeType(MimeTypes.APPLICATION_M3U8) }
             .build()
         return DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors).createMediaSource(item)
+    }
+
+    /** Tells [tuneLog] when a stream opened for its [session] answers; it's called on the loading thread. */
+    private fun openedListener(session: Int) = object : TransferListener {
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            val at = SystemClock.elapsedRealtime()
+            handler.post { tuneLog.opened(session, at) }
+        }
+
+        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) = Unit
+
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
     }
 
     private fun castReady(cast: CastContext) {
@@ -603,9 +660,15 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         retries++
         retryPending = true
         buffering = true
+        tuneLog.retry(retries, MAX_RETRIES)
         handler.removeCallbacks(retry)
         handler.postDelayed(retry, RETRY_DELAY_MS * retries)
         return true
+    }
+
+    private fun fail(message: String) {
+        error = message
+        tuneLog.failed(message)
     }
 
     /** Tracks of [type] the way the viewer tells them apart; ones that would read the same are listed once. */

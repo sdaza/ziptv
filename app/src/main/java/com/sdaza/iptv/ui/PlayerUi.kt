@@ -774,17 +774,21 @@ fun FullscreenPlayer(vm: MainViewModel) {
                     overlayVisible = true
                     focus.controlsWanted = true
                 }
+                // Off the controls, so the center button after a channel change brings them up rather than pressing one.
+                fun zapBy(step: Int) {
+                    if (focus.onControls) focus.video.requestFocus()
+                    zap(step)
+                }
                 when (key) {
-                    Key.ChannelUp -> run { zap(1) }
-                    Key.ChannelDown -> run { zap(-1) }
+                    // Wherever the focus is: the controls are along Left and Right.
+                    Key.ChannelUp, Key.DirectionUp -> run { zapBy(1) }
+                    Key.ChannelDown, Key.DirectionDown -> run { zapBy(-1) }
                     Key.LastChannel -> run(vm::playPrevious)
                     Key.Info -> run { overlayVisible = true }
                     else -> liveMediaKey(vm, key, act) || !focus.onControls && when (key) {
                         // Stopped short, the channel plays again rather than the controls coming up.
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter ->
                             run { if (vm.tv.stalled) vm.retryPlayback() else showControls() }
-                        Key.DirectionUp -> run { zap(1) }
-                        Key.DirectionDown -> run { zap(-1) }
                         Key.DirectionLeft, Key.DirectionRight -> run(::showControls)
                         else -> false
                     }
@@ -863,7 +867,11 @@ private fun FullscreenOverlay(
     val guide = if (channel.index == vm.current?.index) vm.currentGuide else emptyList()
     val now = guide.firstOrNull { it.start <= clock && it.stop > clock } ?: vm.nowFor(channel)
     val next = guide.firstOrNull { it.start >= (now?.stop ?: clock) }
+    val restart = now?.takeIf { vm.canCatchUp(channel, it) }
     val favorite = vm.isFavorite(channel)
+    // Up and Down change channel, so a remote gets to From start, under the controls, going right past Stop.
+    val stopFocus = remember { FocusRequester() }
+    val restartFocus = remember { FocusRequester() }
 
     Box(Modifier.fillMaxSize()) {
         Row(
@@ -914,7 +922,12 @@ private fun FullscreenOverlay(
             CastButton(vm.tv)
             PipButton()
             LivePlayPause(vm, tint = Color.White, modifier = Modifier.focusRequester(controlsFocus))
-            IconButton(onClick = vm::stopPlayback) {
+            IconButton(
+                onClick = vm::stopPlayback,
+                modifier = Modifier
+                    .focusRequester(stopFocus)
+                    .focusProperties { if (restart != null) right = restartFocus },
+            ) {
                 Icon(Icons.Filled.Stop, contentDescription = "Stop", tint = Color.White)
             }
         }
@@ -979,7 +992,6 @@ private fun FullscreenOverlay(
                             .padding(top = 6.dp),
                     )
                 }
-                val restart = now?.takeIf { vm.canCatchUp(channel, it) }
                 if (next != null || restart != null) {
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -994,6 +1006,9 @@ private fun FullscreenOverlay(
                         if (restart != null) {
                             TextButton(
                                 onClick = { vm.playCatchup(channel, restart) },
+                                modifier = Modifier
+                                    .focusRequester(restartFocus)
+                                    .focusProperties { left = stopFocus },
                                 contentPadding = PaddingValues(horizontal = 8.dp),
                             ) {
                                 Icon(Icons.Filled.Replay, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))

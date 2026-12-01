@@ -380,6 +380,8 @@ private class WholeRows(private val platform: BringIntoViewSpec, private val row
     }
 }
 
+// Lint doesn't see that the produceState below assigns its value.
+@Suppress("ProduceStateDoesNotAssignValue")
 @Composable
 private fun GuideRow(
     vm: MainViewModel,

@@ -14,8 +14,8 @@ android {
         applicationId = "com.sdaza.iptv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "3.6"
+        versionCode = 33
+        versionName = "3.7"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

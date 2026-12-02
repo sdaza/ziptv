@@ -107,6 +107,8 @@ Releases are signed with the certificate whose SHA-256 is
   when it expires.
 - **Advanced options:** a name for the playlist, a user agent for providers that require one, and Live TV only to skip
   a playlist's movies and series.
+- **On a TV,** the microphone beside each field fills it in from what you say, through the TV's own voice input. Spaces
+  drop out of addresses, usernames and passwords, and a spoken password shows so you can check it.
 
 ## Building from source
 

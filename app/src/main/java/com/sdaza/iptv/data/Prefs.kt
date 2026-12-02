@@ -151,9 +151,6 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoRefresh", true)
         set(value) = sp.edit { putBoolean("autoRefresh", value) }
 
-    var autoPip: Boolean
-        get() = sp.getBoolean("autoPip", true)
-        set(value) = sp.edit { putBoolean("autoPip", value) }
 
     var backgroundAudio: Boolean
         get() = sp.getBoolean("backgroundAudio", false)
@@ -163,6 +160,11 @@ class Prefs(context: Context) {
     var audioPassthrough: Boolean
         get() = sp.getBoolean("audioPassthrough", false)
         set(value) = sp.edit { putBoolean("audioPassthrough", value) }
+
+    /** Live channels that keep stalling wait for more video before playing, up to 15 seconds. */
+    var growLiveBuffer: Boolean
+        get() = sp.getBoolean("growLiveBuffer", false)
+        set(value) = sp.edit { putBoolean("growLiveBuffer", value) }
 
     var resumeLast: Boolean
         get() = sp.getBoolean("resumeLast", true)

@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -62,7 +61,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -122,7 +120,6 @@ private val PREVIEW_HEIGHT = 132.dp
 private val HOME_PREVIEW_HEIGHT = 176.dp
 private val HOME_ROW_HEIGHT = 56.dp
 private val HOME_HOUR_WIDTH = 240.dp
-private val LIST_ROW_HEIGHT = 56.dp
 private val RULER_HEIGHT = 32.dp
 /** Narrower than this, a programme's block shows no text: a few letters and "…" would only clutter the guide. */
 private val MIN_TEXT_WIDTH = 56.dp
@@ -285,20 +282,17 @@ internal class ChannelsEntry {
 }
 
 /**
- * On TV, the live channel that's on: its picture, with the list's header beside it and what's on it now, over the
- * group's channels. The header's guide button shows the channels as a guide instead, with what the remote is on in it;
- * the button again, or Back, goes back to the list. With no channel on, there's only the guide. Left from the picture
- * or a channel's name calls [onMenu]; [entry] takes the remote into the list.
+ * On TV, the group's channels as a guide, opened from the channel list's guide button: the picture of the channel
+ * that's on at the top, with the list's header beside it and what the remote is on in the guide. The button again, or
+ * Back, calls [onClose]. Left from the picture or a channel's name calls [onMenu].
  */
 @Composable
-internal fun GuideHome(vm: MainViewModel, modifier: Modifier, onMenu: () -> Unit, entry: ChannelsEntry) {
+internal fun GuideHome(vm: MainViewModel, modifier: Modifier, onMenu: () -> Unit, onClose: () -> Unit) {
     val zone = ZoneId.systemDefault()
     val today = remember(vm.clock / HOUR_MS) { LocalDate.now() }
     var pick by remember { mutableStateOf<GuidePick?>(null) }
-    var open by remember { mutableStateOf(false) }
     var focus by remember { mutableStateOf<GuideFocus?>(null) }
-    val guide = open || vm.current == null
-    BackHandler(enabled = open && !vm.searching && vm.current != null) { open = false }
+    BackHandler(onBack = onClose)
     Column(modifier) {
         Row(
             Modifier
@@ -309,23 +303,19 @@ internal fun GuideHome(vm: MainViewModel, modifier: Modifier, onMenu: () -> Unit
                 .fillMaxHeight()
                 .aspectRatio(16f / 9f)
             if (vm.current != null) {
-                PreviewPlayer(vm, picture, buttonsWhenFocused = true, onLeft = onMenu)
+                PreviewPlayer(vm, picture, onLeft = onMenu)
             } else {
                 NoPreview(picture)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                BrowseTopBar(vm, onMenu = null, clock = false, onGuide = { open = !open }, guideShown = guide)
-                FocusInfo(vm, focus.takeIf { guide }, today, zone, Modifier.weight(1f).fadeBottom())
+                BrowseTopBar(vm, onMenu = null, clock = false, onGuide = onClose, guideShown = true)
+                FocusInfo(vm, focus, today, zone, Modifier.weight(1f).fadeBottom())
             }
         }
         Spacer(Modifier.height(8.dp))
         Box(Modifier.weight(1f)) {
-            if (guide) {
-                HomeGuide(vm, today, zone, onMenu, onPick = { pick = it }, onFocus = { focus = it })
-            } else {
-                ChannelColumn(vm, onMenu, entry)
-            }
+            HomeGuide(vm, today, zone, onMenu, onPick = { pick = it }, onFocus = { focus = it })
         }
     }
     pick?.let { ProgrammeSheet(vm, it, onDismiss = { pick = null }) }
@@ -355,66 +345,6 @@ private fun HomeGuide(
         onFocus = onFocus,
         onLeftEdge = onMenu,
     )
-}
-
-/**
- * The group's channels by name, starting by the one that's on, where the remote starts too. Selecting one plays it, or
- * shows the one that's on full screen; Left calls [onMenu], and [entry] comes back to the channel the remote was last
- * on, if it's in view, or else the one that's on.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ChannelColumn(vm: MainViewModel, onMenu: () -> Unit, entry: ChannelsEntry) {
-    val channels = vm.listChannels
-    if (channels.isEmpty()) {
-        EmptyState(title = "No channels", message = "There are no channels in this group.")
-        return
-    }
-    val playingAt = channels.indexOfFirst { vm.isPlaying(it) }
-    val listState = rememberLazyListState((playingAt - 1).coerceAtLeast(0))
-    val rowFocus = remember { HashMap<Int, FocusRequester>() }
-    var last by remember { mutableStateOf<Int?>(null) }
-    val startFocus = rememberStartFocus()
-    val startKey = (channels.getOrNull(playingAt) ?: channels.first()).index
-    var shownSelection by remember { mutableStateOf(vm.activeSelection) }
-    LaunchedEffect(vm.activeSelection) {
-        if (vm.activeSelection != shownSelection) {
-            shownSelection = vm.activeSelection
-            last = null
-            listState.scrollToItem((playingAt - 1).coerceAtLeast(0))
-        }
-    }
-    SideEffect {
-        entry.target = {
-            val shown = listState.layoutInfo.visibleItemsInfo.map { it.key }
-            val key = listOf(last, startKey).firstOrNull { it != null && it in shown } ?: shown.firstOrNull() as? Int
-            key?.let { rowFocus[it] }
-        }
-    }
-    DisposableEffect(entry) { onDispose { entry.target = { null } } }
-    val rowPx = with(LocalDensity.current) { LIST_ROW_HEIGHT.toPx() }
-    val platformScroll = LocalBringIntoViewSpec.current
-    val rowScroll = remember(platformScroll, rowPx) { WholeRows(platformScroll, rowPx) }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides rowScroll) {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            items(channels, key = { it.index }) { channel ->
-                ChannelCell(
-                    channel,
-                    guideLogo = vm.guideLogo(channel),
-                    playing = vm.isPlaying(channel),
-                    onClick = { vm.onChannelClick(channel, channels) },
-                    onFocusChanged = { if (it) last = channel.index },
-                    onLeft = onMenu,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(LIST_ROW_HEIGHT)
-                        .padding(bottom = 4.dp)
-                        .focusRequester(rowFocus.getOrPut(channel.index) { FocusRequester() })
-                        .then(if (channel.index == startKey) Modifier.focusRequester(startFocus) else Modifier),
-                )
-            }
-        }
-    }
 }
 
 /** What the remote is on in the guide or, while it's elsewhere, what's on the channel playing. */

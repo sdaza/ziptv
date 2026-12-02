@@ -113,11 +113,6 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        pip.onUserLeaveHint()
-    }
-
     override fun onDestroy() {
         pip.detach()
         if (isChangingConfigurations) playbackService?.let(MediaController::releaseFuture) else stopPlaybackService()

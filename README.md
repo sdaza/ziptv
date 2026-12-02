@@ -11,11 +11,13 @@ ziptv doesn't come with any channels. You need a playlist from an IPTV provider.
 ## Screenshots
 
 On a TV: channels with a live preview, the TV guide, the player and movies. The group menu stays on the left. Live TV
-shows the channel that's on, with its picture and what's on now, over the group's channels: pick one to watch it. The
-guide button opens the programme grid, and pressing it again, or Back, returns to the channels.
+lists the group's channels in the middle, each with what's on now, and the picture of the channel that's on at the
+right, with its programme, the time, a short description and what's next. Pick a channel to watch it there, and select
+the picture for full screen. The guide button opens the programme grid, and pressing it again, or Back, returns to the
+channels.
 
 <p align="center">
-  <img src="docs/screenshots/tv-channels.jpg" width="49%" alt="The channel that's on, over the group's channels">
+  <img src="docs/screenshots/tv-channels.jpg" width="49%" alt="The group's channels with what's on, and the picture">
   <img src="docs/screenshots/tv-guide.jpg" width="49%" alt="The TV guide, opened with the guide button">
   <img src="docs/screenshots/tv-player.jpg" width="49%" alt="The player, showing the programme and what's next">
   <img src="docs/screenshots/tv-movies.jpg" width="49%" alt="Movies, with posters and ratings">
@@ -41,8 +43,10 @@ The screenshots use the test server in `.devtest/`, so the channels, posters and
 - **Catch-up** for past programmes on channels whose provider keeps an archive.
 - **Movies and shows** from Xtream accounts, with details, seasons, episodes and Continue watching.
 - **Made for the remote** on Android TV and Google TV, and for touch on phones and tablets.
-- **Playback** with audio and subtitle tracks, zoom, a sleep timer, picture-in-picture, background audio with media
-  controls, and Chromecast.
+- **Playback** with audio and subtitle tracks, zoom, a sleep timer, picture-in-picture from the player, background audio
+  with media controls, and Chromecast. **Larger buffer for channels that stall**, in Settings, is off until you turn
+  it on; then only a channel that keeps stalling waits for more video before playing, up to 15 seconds, for the rest
+  of the session.
 - **Home theater** options: match the TV's refresh rate to the video, and send Dolby and DTS sound to an AV receiver
   or soundbar. Sound the device can't decode is decoded with FFmpeg. HDR channels switch the TV into HDR in full
   screen only, so browsing past one doesn't make the TV go dark for a moment.

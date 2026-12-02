@@ -36,11 +36,11 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.HourglassTop
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
-import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SaveAlt
@@ -233,19 +233,6 @@ fun SettingsScreen(vm: MainViewModel) {
                         )
                     }
                 }
-                if (LocalPip.current != null) {
-                    SettingRow(
-                        icon = Icons.Outlined.PictureInPictureAlt,
-                        title = "Float video when leaving the app",
-                        subtitle = when {
-                            vm.autoPip -> "Keeps playing in a small window when you go to the home screen"
-                            vm.backgroundAudio -> "Only the sound keeps playing when you leave the app"
-                            else -> "Playback stops when you leave the app"
-                        },
-                        onClick = vm::toggleAutoPip,
-                        trailing = { Switch(checked = vm.autoPip, onCheckedChange = { vm.toggleAutoPip() }) },
-                    )
-                }
                 SettingRow(
                     icon = Icons.Outlined.Headphones,
                     title = "Background audio",
@@ -263,6 +250,14 @@ fun SettingsScreen(vm: MainViewModel) {
                     subtitle = "Sends Dolby and DTS undecoded to an AV receiver or soundbar. Leave off for TV speakers.",
                     onClick = vm::toggleAudioPassthrough,
                     trailing = { Switch(checked = vm.audioPassthrough, onCheckedChange = { vm.toggleAudioPassthrough() }) },
+                )
+                SettingRow(
+                    icon = Icons.Outlined.HourglassTop,
+                    title = "Larger buffer for channels that stall",
+                    subtitle = "Off until you turn it on · only channels that keep stalling wait for more video, " +
+                        "up to 15 seconds",
+                    onClick = vm::toggleGrowLiveBuffer,
+                    trailing = { Switch(checked = vm.growLiveBuffer, onCheckedChange = { vm.toggleGrowLiveBuffer() }) },
                 )
 
                 SectionLabel("Groups")

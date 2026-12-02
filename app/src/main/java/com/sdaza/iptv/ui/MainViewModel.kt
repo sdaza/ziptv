@@ -178,7 +178,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val updates = AppUpdates(http)
     private val updatesDir = File(app.cacheDir, "updates")
 
-    val tv = TvPlayer(app, prefs.audioPassthrough)
+    val tv = TvPlayer(app, prefs.audioPassthrough, prefs.growLiveBuffer)
     val channelListState = LazyListState()
     val reorderListState = LazyListState()
     val posterGridState = LazyGridState()
@@ -205,11 +205,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var autoRefresh by mutableStateOf(prefs.autoRefresh)
         private set
-    var autoPip by mutableStateOf(prefs.autoPip)
-        private set
     var backgroundAudio by mutableStateOf(prefs.backgroundAudio)
         private set
     var audioPassthrough by mutableStateOf(prefs.audioPassthrough)
+        private set
+    var growLiveBuffer by mutableStateOf(prefs.growLiveBuffer)
         private set
     /** Leaving the app left the sound playing, with the video off until the app is back. */
     private var playingInBackground = false
@@ -725,11 +725,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.autoRefresh = autoRefresh
     }
 
-    fun toggleAutoPip() {
-        autoPip = !autoPip
-        prefs.autoPip = autoPip
-    }
-
     fun toggleBackgroundAudio() {
         backgroundAudio = !backgroundAudio
         prefs.backgroundAudio = backgroundAudio
@@ -739,6 +734,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         audioPassthrough = !audioPassthrough
         prefs.audioPassthrough = audioPassthrough
         tv.setPassthrough(audioPassthrough)
+    }
+
+    fun toggleGrowLiveBuffer() {
+        growLiveBuffer = !growLiveBuffer
+        prefs.growLiveBuffer = growLiveBuffer
+        tv.setLiveBufferGrowth(growLiveBuffer)
     }
 
     fun toggleResumeLast() {
@@ -781,10 +782,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** A video is on screen and playing, or about to. */
     private val videoPlaying: Boolean
         get() = (tv.playing || tv.buffering) && !tv.casting && (vodNow != null || liveInPlayer)
-
-    /** Leaving the app should keep the video going in a floating window. */
-    val pipOnLeave: Boolean
-        get() = autoPip && videoPlaying
 
     fun refreshGuide() {
         viewModelScope.launch { updateGuide(announce = true) }
@@ -1907,10 +1904,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         playlistUpdatedAt = prefs.playlistUpdatedAt
         guideUpdatedAt = prefs.guideUpdatedAt
         autoRefresh = prefs.autoRefresh
-        autoPip = prefs.autoPip
         backgroundAudio = prefs.backgroundAudio
         audioPassthrough = prefs.audioPassthrough
         tv.setPassthrough(audioPassthrough)
+        growLiveBuffer = prefs.growLiveBuffer
+        tv.setLiveBufferGrowth(growLiveBuffer)
         resumeLast = prefs.resumeLast
         matchFrameRate = prefs.matchFrameRate
         matchFrameRateLive = prefs.matchFrameRateLive
@@ -2246,7 +2244,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val userAgent: String get() = source?.effectiveUserAgent ?: DEFAULT_USER_AGENT
 
-    private fun Channel.stream() = Stream(url, userAgent, referrer, live = true, number = number)
+    private fun Channel.stream() =
+        Stream(url, userAgent, referrer, live = true, number = number, channelKey = "$group/${channelKey(this)}")
 
     // endregion
 

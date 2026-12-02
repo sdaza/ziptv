@@ -36,7 +36,7 @@ class Pip(private val activity: ComponentActivity, private val vm: MainViewModel
         }
     }
 
-    /** From onCreate: keeps the window's buttons, shape and auto-enter in step with what's playing. */
+    /** From onCreate: keeps the window's buttons and shape in step with what's playing. */
     fun attach() {
         if (!supported) return
         ContextCompat.registerReceiver(activity, receiver, IntentFilter(ACTION_BUTTON), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -60,21 +60,15 @@ class Pip(private val activity: ComponentActivity, private val vm: MainViewModel
         if (!enter()) vm.showMessage("Picture-in-picture is turned off for this app in Android settings")
     }
 
-    /** Android 12 and later float the video on their own when the user leaves (auto-enter); earlier ones need this. */
-    fun onUserLeaveHint() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && vm.pipOnLeave) enter()
-    }
-
     private fun enter(): Boolean =
         supported && runCatching { activity.enterPictureInPictureMode(params(state())) }.getOrDefault(false)
 
-    private data class State(val live: Boolean, val playing: Boolean, val aspect: Float, val autoEnter: Boolean)
+    private data class State(val live: Boolean, val playing: Boolean, val aspect: Float)
 
     private fun state() = State(
         live = vm.vodNow == null,
         playing = vm.tv.playing,
         aspect = vm.tv.videoAspect,
-        autoEnter = vm.pipOnLeave,
     )
 
     private fun params(state: State): PictureInPictureParams {
@@ -100,7 +94,6 @@ class Pip(private val activity: ComponentActivity, private val vm: MainViewModel
             .setActions(buttons)
             .apply {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    setAutoEnterEnabled(state.autoEnter)
                     setSeamlessResizeEnabled(false)
                 }
             }

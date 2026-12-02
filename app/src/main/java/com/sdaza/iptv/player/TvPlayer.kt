@@ -34,7 +34,6 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DecoderReuseEvaluation
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioCapabilities
@@ -64,6 +63,8 @@ data class Stream(
     val live: Boolean = true,
     /** The live channel's number, for the logs. */
     val number: Int? = null,
+    /** The live channel as the app knows it across playlist refreshes, for what's remembered about it: not its URL. */
+    val channelKey: String? = null,
 )
 
 /** An audio or subtitle track of the current stream. */
@@ -77,25 +78,21 @@ class TrackChoice internal constructor(
 )
 
 @OptIn(UnstableApi::class)
-class TvPlayer(private val context: Context, @Volatile private var passthrough: Boolean) {
+class TvPlayer(
+    private val context: Context,
+    @Volatile private var passthrough: Boolean,
+    private var growLiveBuffer: Boolean = false,
+) {
     private val onTv =
         context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
     private val trackPicker = TrackPicker(context)
+    // Less video in before starting than the defaults, for channels that start sooner; more after running dry, so a
+    // stream that can't keep up doesn't stall again straight away.
+    private val loadControl = LiveBufferControl(START_BUFFER_MS, RESTART_BUFFER_MS)
 
     val player: ExoPlayer = ExoPlayer.Builder(context, Renderers(context) { passthrough })
         .setTrackSelector(trackPicker)
-        // Less video in before starting than the defaults, for channels that start sooner; more after running dry, so a
-        // stream that can't keep up doesn't stall again straight away.
-        .setLoadControl(
-            DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                    DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
-                    START_BUFFER_MS,
-                    RESTART_BUFFER_MS,
-                )
-                .build(),
-        )
+        .setLoadControl(loadControl)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -179,6 +176,10 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
     private val firstFrameCheck = Runnable { checkFirstFrame() }
     /** A new decoder came for this stream already: one that shows nothing twice won't be helped by a third. */
     private var decoderReplaced = false
+    /** The stream played since it last opened or jumped: buffering now is a stall, not its start. */
+    private var playedSinceStart = false
+    /** Stalls of each live channel this session, by [Stream.channelKey], for how much it buffers. */
+    private val liveStalls = HashMap<String, Int>()
 
     private var castContext: CastContext? = null
     private var castSession: CastSession? = null
@@ -228,7 +229,12 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
                     Player.STATE_READY -> {
                         error = null
                         reconnecting = null
+                        playedSinceStart = true
                         handler.postDelayed(resetRetries, STABLE_MS)
+                    }
+                    Player.STATE_BUFFERING -> if (playedSinceStart) {
+                        playedSinceStart = false
+                        countStall()
                     }
                     Player.STATE_ENDED -> if (stream?.live == true) {
                         // Live HTTP streams "end" when the server drops the connection.
@@ -391,6 +397,12 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         trackPicker.reselect()
     }
 
+    /** With [on], a live channel that keeps stalling waits for more video before playing, for the session. */
+    fun setLiveBufferGrowth(on: Boolean) {
+        growLiveBuffer = on
+        applyLiveBuffer()
+    }
+
     fun selectAudio(choice: TrackChoice) {
         val params = player.trackSelectionParameters.buildUpon()
             .setOverrideForType(TrackSelectionOverride(choice.group, choice.index))
@@ -495,6 +507,8 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
     fun seekTo(positionMs: Long) {
         val duration = durationMs
         val target = if (duration > 0) positionMs.coerceIn(0, duration) else positionMs.coerceAtLeast(0)
+        // Buffering where the viewer jumped to isn't the stream stalling.
+        playedSinceStart = false
         val client = remote
         if (client != null) client.seek(MediaSeekOptions.Builder().setPosition(target).build()) else player.seekTo(target)
         ended = false
@@ -557,6 +571,8 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         error = null
         buffering = true
         tuning = true
+        playedSinceStart = false
+        applyLiveBuffer()
         setSource(stream, startPositionMs)
         player.prepare()
         player.playWhenReady = true
@@ -584,6 +600,24 @@ class TvPlayer(private val context: Context, @Volatile private var passthrough: 
         val position = player.currentPosition
         player.stop()
         prepare(s, if (s.live) 0 else position)
+    }
+
+    /** The buffer the current stream waits for: deeper only for a live channel that stalled, with the setting on. */
+    private fun applyLiveBuffer() {
+        val s = stream
+        val key = s?.channelKey?.takeIf { s.live }
+        loadControl.bufferMs = key?.let { liveBufferMs(growLiveBuffer, liveStalls[it] ?: 0) }
+    }
+
+    private fun countStall() {
+        val s = stream ?: return
+        val key = s.channelKey?.takeIf { s.live && growLiveBuffer } ?: return
+        val stalls = (liveStalls[key] ?: 0) + 1
+        liveStalls[key] = stalls
+        val before = loadControl.bufferMs
+        applyLiveBuffer()
+        val now = loadControl.bufferMs
+        if (now != before) Log.i(TAG, "Channel ${s.number}: stalled $stalls times; now buffers $now ms before playing")
     }
 
     private fun setSource(stream: Stream, startPositionMs: Long) {

@@ -40,7 +40,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -58,16 +57,12 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.HistoryToggleOff
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.SwapVert
@@ -103,6 +98,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -354,30 +350,37 @@ private fun RowScope.WideContent(
         }
         return
     }
-    // Reordering drags rows of the list.
-    if (isTelevision() && !vm.reordering) {
+    val tv = isTelevision()
+    var guideOpen by rememberSaveable { mutableStateOf(false) }
+    // Reordering drags rows of the list, and search results show in it.
+    if (tv && guideOpen && !vm.reordering && !vm.searching) {
         GuideHome(
             vm,
             Modifier
                 .weight(1f)
                 .fillMaxHeight(),
             onMenu = onMenu,
-            entry = channelsEntry,
+            onClose = {
+                guideOpen = false
+                // Back on the list, the remote starts on the channel that's on again.
+                start.placed = false
+            },
         )
         return
     }
-    val preview = remember { PreviewFocus() }.takeIf { isTelevision() && vm.current != null }
+    val preview = remember { PreviewFocus() }.takeIf { tv && vm.current != null }
     Column(
         Modifier
             .weight(1f)
             .fillMaxHeight(),
     ) {
-        BrowseTopBar(vm, onMenu = null)
-        ChannelList(vm, start, Modifier.weight(1f), preview = preview)
+        BrowseTopBar(vm, onMenu = null, onGuide = if (tv) ({ guideOpen = true }) else null)
+        ChannelList(vm, start, Modifier.weight(1f), preview = preview, entry = channelsEntry.takeIf { tv })
     }
     Column(
         Modifier
-            .weight(0.85f)
+            // On TV the list's header has the clock too, and the group's name needs the room.
+            .weight(if (tv) 0.7f else 0.85f)
             .fillMaxHeight()
             .padding(12.dp),
     ) {
@@ -1085,7 +1088,7 @@ private fun RowScope.SearchField(vm: MainViewModel) {
     LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 private fun ChannelList(
     vm: MainViewModel,
@@ -1093,6 +1096,7 @@ private fun ChannelList(
     modifier: Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     preview: PreviewFocus? = null,
+    entry: ChannelsEntry? = null,
 ) {
     if (vm.reordering) {
         ReorderList(vm, modifier, contentPadding)
@@ -1145,6 +1149,15 @@ private fun ChannelList(
         DisposableEffect(preview, jumps) {
             preview.backToList = jumps::refocus
             onDispose { preview.backToList = null }
+        }
+    }
+    if (entry != null) {
+        DisposableEffect(entry, jumps) {
+            entry.target = {
+                jumps.refocus()
+                FocusRequester.Cancel
+            }
+            onDispose { entry.target = { null } }
         }
     }
     val list: @Composable (Modifier) -> Unit = { listModifier ->
@@ -1561,56 +1574,36 @@ private fun ChannelMenu(
 }
 
 /**
- * With [buttonsWhenFocused], the buttons stay off the picture until the remote is on it, and [onLeft] takes the
- * remote's Left from the picture.
+ * The channel that's on, with no buttons over it: selecting it goes full screen. With [onLeft], the remote can stop on
+ * the picture, and Left from it calls [onLeft].
  */
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun PreviewPlayer(
     vm: MainViewModel,
     modifier: Modifier,
     focus: PreviewFocus? = null,
-    buttonsWhenFocused: Boolean = false,
     onLeft: (() -> Unit)? = null,
 ) {
-    val buttons = remember { FocusRequester() }
     var videoFocused by remember { mutableStateOf(false) }
-    var focusWithin by remember { mutableStateOf(false) }
-    Box(
-        modifier
-            .background(Color.Black)
-            .onFocusChanged { focusWithin = it.hasFocus },
-    ) {
+    Box(modifier.background(Color.Black)) {
         // Browsing past an HDR channel shouldn't blank a TV going into HDR and out again: only full screen goes in.
         VideoSurface(vm.tv, Modifier.fillMaxSize(), hdr = !isTelevision())
+        val left = focus?.backToList ?: onLeft
         Box(
             Modifier
                 .fillMaxSize()
                 .then(
-                    if (focus == null && buttonsWhenFocused) {
-                        Modifier
-                            .pictureFocus(videoFocused, RectangleShape, scale = 1f)
-                            .onFocusChanged { videoFocused = it.isFocused }
-                            .onPreviewKeyEvent { event ->
-                                val left = onLeft.takeIf { event.key == Key.DirectionLeft }
-                                if (left != null && event.type == KeyEventType.KeyDown) left()
-                                left != null
-                            }
-                            // The focus's fill would hide the video.
-                            .clickable(interactionSource = null, indication = null, onClick = vm::enterFullscreen)
-                    } else if (focus == null) {
+                    if (focus == null && onLeft == null) {
                         Modifier.clickable(onClick = vm::enterFullscreen)
                     } else {
                         Modifier
                             .pictureFocus(videoFocused, RectangleShape, scale = 1f)
                             .onFocusChanged { videoFocused = it.isFocused }
-                            .focusRequester(focus.video)
-                            // The buttons are on the video rather than above it, where the arrows would look for them.
-                            .focusProperties { up = buttons }
+                            .then(if (focus != null) Modifier.focusRequester(focus.video) else Modifier)
                             .onPreviewKeyEvent { event ->
-                                val back = focus.backToList.takeIf { event.key == Key.DirectionLeft }
-                                if (back != null && event.type == KeyEventType.KeyDown) back()
-                                back != null
+                                val handled = left != null && event.key == Key.DirectionLeft
+                                if (handled && event.type == KeyEventType.KeyDown) left?.invoke()
+                                handled
                             }
                             // A row's focus fill would hide the video.
                             .clickable(interactionSource = null, indication = null, onClick = vm::enterFullscreen)
@@ -1624,62 +1617,7 @@ internal fun PreviewPlayer(
             tuningTo = vm.tuningTo?.name,
             reconnecting = vm.tv.reconnecting,
         )
-        if (buttonsWhenFocused && !focusWithin) return@Box
-        Row(
-            Modifier
-                .align(Alignment.TopEnd)
-                .padding(6.dp)
-                .then(
-                    if (focus == null) {
-                        Modifier
-                    } else {
-                        Modifier
-                            // Leaving the buttons, the arrows go back to the video they're on, not across the screen.
-                            .focusProperties {
-                                exit = {
-                                    when (it) {
-                                        FocusDirection.Left, FocusDirection.Down -> focus.video
-                                        FocusDirection.Up -> FocusRequester.Cancel
-                                        else -> FocusRequester.Default
-                                    }
-                                }
-                            }
-                            .focusGroup()
-                    },
-                ),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            CastButton(
-                vm.tv,
-                Modifier
-                    .size(36.dp)
-                    .background(Color.Black.copy(alpha = 0.5f), CircleShape),
-            )
-            LocalPip.current?.let { enter -> PreviewButton(Icons.Outlined.PictureInPictureAlt, "Picture-in-picture", enter) }
-            // One button for both, so that the focus stays on it as it turns from one into the other.
-            val stalled = vm.tv.stalled
-            PreviewButton(
-                if (stalled) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                if (stalled) "Play" else "Pause",
-                if (stalled) vm::retryPlayback else vm.tv::pause,
-                Modifier.focusRequester(buttons),
-            )
-            PreviewButton(
-                Icons.Filled.Stop,
-                "Stop",
-                {
-                    // Gone with the video, the focus would otherwise fall to the top of the screen.
-                    focus?.backToList?.invoke()
-                    vm.stopPlayback()
-                },
-            )
-        }
     }
-}
-
-@Composable
-private fun PreviewButton(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    PillIconButton(icon, description, onClick, modifier)
 }
 
 @Composable

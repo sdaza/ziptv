@@ -2,6 +2,11 @@ package com.sdaza.iptv.ui
 
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -248,6 +253,7 @@ private class MenuFocus {
     var focusSelected: () -> Unit = {}
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun WideBrowse(vm: MainViewModel, start: StartFocus) {
     LiveBackHandler(vm)
@@ -258,11 +264,40 @@ private fun WideBrowse(vm: MainViewModel, start: StartFocus) {
     val menuFocus = remember { MenuFocus() }
     var contentFocused by remember { mutableStateOf(false) }
     val climbing = isTelevision() && !vm.searching && !vm.reordering
-    BackHandler(enabled = climbing && contentFocused) { menuFocus.focusSelected() }
+    val tv = isTelevision()
+    // On TV the live guide has the screen to itself: the menu comes out over it, and goes once the remote leaves it.
+    val menuTucked = tv && vm.section == Section.Live && !vm.reordering
+    var menuOpen by remember { mutableStateOf(false) }
+    var menuFocused by remember { mutableStateOf(false) }
+    var focusMenu by remember { mutableStateOf(false) }
+    val guideReturn = remember { GuideReturn() }
+    val menuShown = !menuTucked || menuOpen || menuFocused
+    val openMenu = {
+        if (menuTucked) menuOpen = true
+        focusMenu = true
+    }
+    if (focusMenu && menuShown) {
+        LaunchedEffect(Unit) {
+            // Coming out, the menu only knows where its selected group is once it's composed.
+            withFrameNanos { }
+            menuFocus.focusSelected()
+            focusMenu = false
+        }
+    }
+    BackHandler(enabled = climbing && contentFocused) { openMenu() }
     BackHandler(enabled = climbing && menuFocus.inGroups) { runCatching { menuFocus.top.requestFocus() } }
     // On TV the panel runs to the screen's edges, keeping what's in it inside the safe area.
-    val tv = isTelevision()
-    Row(
+    val menuSpace = Modifier
+        .fillMaxHeight()
+        .then(
+            if (tv) {
+                Modifier.padding(start = TV_SAFE_HORIZONTAL, top = TV_SAFE_VERTICAL, bottom = TV_SAFE_VERTICAL)
+            } else {
+                Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
+            },
+        )
+        .width(220.dp)
+    Box(
         Modifier
             .fillMaxSize()
             .background(Palette.Background)
@@ -274,35 +309,72 @@ private fun WideBrowse(vm: MainViewModel, start: StartFocus) {
                 },
             ),
     ) {
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .background(Palette.Panel)
-                .then(
-                    if (tv) {
-                        Modifier.padding(start = TV_SAFE_HORIZONTAL, top = TV_SAFE_VERTICAL, bottom = TV_SAFE_VERTICAL)
-                    } else {
-                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
-                    },
-                )
-                .width(220.dp),
-        ) {
-            GroupPanel(vm, onDone = {}, inlineActions = true, menuFocus = menuFocus)
+        Row(Modifier.fillMaxSize()) {
+            Spacer(if (menuTucked) Modifier.width(TV_SAFE_HORIZONTAL) else menuSpace)
+            Row(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .then(
+                        if (tv) {
+                            Modifier.padding(
+                                end = TV_SAFE_HORIZONTAL,
+                                top = TV_SAFE_VERTICAL,
+                                bottom = TV_SAFE_VERTICAL,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .onFocusChanged { contentFocused = it.hasFocus },
+            ) {
+                WideContent(vm, start, onMenu = openMenu, guideReturn = guideReturn)
+            }
         }
-        Row(
-            Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .then(
-                    if (tv) {
-                        Modifier.padding(end = TV_SAFE_HORIZONTAL, top = TV_SAFE_VERTICAL, bottom = TV_SAFE_VERTICAL)
-                    } else {
-                        Modifier
-                    },
+        if (menuTucked) {
+            AnimatedVisibility(visible = menuShown, enter = fadeIn(), exit = fadeOut()) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.4f)),
                 )
-                .onFocusChanged { contentFocused = it.hasFocus },
+            }
+        }
+        AnimatedVisibility(
+            visible = menuShown,
+            enter = slideInHorizontally { -it },
+            exit = slideOutHorizontally { -it },
         ) {
-            WideContent(vm, start)
+            Box(
+                Modifier
+                    .background(Palette.Panel)
+                    .then(menuSpace)
+                    .onFocusChanged {
+                        if (menuFocused && !it.hasFocus) menuOpen = false
+                        menuFocused = it.hasFocus
+                    }
+                    .focusProperties {
+                        // Nothing in the guide lines up with the menu out over it.
+                        if (menuTucked) {
+                            exit = { direction ->
+                                if (direction == FocusDirection.Right) {
+                                    guideReturn.focus()
+                                    FocusRequester.Cancel
+                                } else {
+                                    FocusRequester.Default
+                                }
+                            }
+                        }
+                    }
+                    .focusGroup(),
+            ) {
+                GroupPanel(
+                    vm,
+                    onDone = { if (menuTucked) guideReturn.focus() },
+                    inlineActions = true,
+                    menuFocus = menuFocus,
+                )
+            }
         }
     }
 }
@@ -320,7 +392,7 @@ internal class PreviewFocus {
 }
 
 @Composable
-private fun RowScope.WideContent(vm: MainViewModel, start: StartFocus) {
+private fun RowScope.WideContent(vm: MainViewModel, start: StartFocus, onMenu: () -> Unit, guideReturn: GuideReturn) {
     if (vm.section != Section.Live) {
         Column(
             Modifier
@@ -340,6 +412,8 @@ private fun RowScope.WideContent(vm: MainViewModel, start: StartFocus) {
             Modifier
                 .weight(1f)
                 .fillMaxHeight(),
+            onMenu = onMenu,
+            back = guideReturn,
         )
         return
     }
@@ -1524,19 +1598,45 @@ private fun ChannelMenu(
     }
 }
 
+/**
+ * With [buttonsWhenFocused], the buttons stay off the picture until the remote is on it, and [onLeft] takes the
+ * remote's Left from the picture.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal fun PreviewPlayer(vm: MainViewModel, modifier: Modifier, focus: PreviewFocus? = null) {
+internal fun PreviewPlayer(
+    vm: MainViewModel,
+    modifier: Modifier,
+    focus: PreviewFocus? = null,
+    buttonsWhenFocused: Boolean = false,
+    onLeft: (() -> Unit)? = null,
+) {
     val buttons = remember { FocusRequester() }
     var videoFocused by remember { mutableStateOf(false) }
-    Box(modifier.background(Color.Black)) {
+    var focusWithin by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .background(Color.Black)
+            .onFocusChanged { focusWithin = it.hasFocus },
+    ) {
         // Browsing past an HDR channel shouldn't blank a TV going into HDR and out again: only full screen goes in.
         VideoSurface(vm.tv, Modifier.fillMaxSize(), hdr = !isTelevision())
         Box(
             Modifier
                 .fillMaxSize()
                 .then(
-                    if (focus == null) {
+                    if (focus == null && buttonsWhenFocused) {
+                        Modifier
+                            .pictureFocus(videoFocused, RectangleShape, scale = 1f)
+                            .onFocusChanged { videoFocused = it.isFocused }
+                            .onPreviewKeyEvent { event ->
+                                val left = onLeft.takeIf { event.key == Key.DirectionLeft }
+                                if (left != null && event.type == KeyEventType.KeyDown) left()
+                                left != null
+                            }
+                            // The focus's fill would hide the video.
+                            .clickable(interactionSource = null, indication = null, onClick = vm::enterFullscreen)
+                    } else if (focus == null) {
                         Modifier.clickable(onClick = vm::enterFullscreen)
                     } else {
                         Modifier
@@ -1562,6 +1662,7 @@ internal fun PreviewPlayer(vm: MainViewModel, modifier: Modifier, focus: Preview
             tuningTo = vm.tuningTo?.name,
             reconnecting = vm.tv.reconnecting,
         )
+        if (buttonsWhenFocused && !focusWithin) return@Box
         Row(
             Modifier
                 .align(Alignment.TopEnd)

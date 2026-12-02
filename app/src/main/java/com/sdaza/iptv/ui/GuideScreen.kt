@@ -44,7 +44,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Button
 import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.DropdownMenu
@@ -62,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -73,6 +73,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,6 +89,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -101,6 +107,7 @@ import androidx.compose.ui.unit.dp
 import com.sdaza.iptv.data.Channel
 import com.sdaza.iptv.data.Programme
 import com.sdaza.iptv.ui.theme.Palette
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -114,7 +121,10 @@ private val ROW_HEIGHT = 60.dp
 private val PREVIEW_HEIGHT = 132.dp
 private val HOME_PREVIEW_HEIGHT = 176.dp
 private val HOME_ROW_HEIGHT = 56.dp
+private val HOME_HOUR_WIDTH = 240.dp
 private val RULER_HEIGHT = 32.dp
+/** Narrower than this, a programme's block shows no text: a few letters and "…" would only clutter the guide. */
+private val MIN_TEXT_WIDTH = 56.dp
 private val CellShape = RoundedCornerShape(6.dp)
 private const val HOUR_MS = 3_600_000L
 private const val HALF_HOUR_MS = HOUR_MS / 2
@@ -138,8 +148,10 @@ private class GuideTimeline(val from: Long, val to: Long, private val pxPerMs: F
 
     val scrollState = ScrollableState { delta ->
         val old = offset
-        offset = (old - delta).coerceIn(0f, maxOffset)
-        old - offset
+        val target = old - delta
+        offset = target.coerceIn(0f, maxOffset)
+        // Short of an end, all of it: a float's rounding would look like one, and stop a scroll to a focused programme.
+        if (offset == target) delta else old - offset
     }
 
     init {
@@ -168,6 +180,12 @@ private class GuideTimeline(val from: Long, val to: Long, private val pxPerMs: F
 
     suspend fun scrollTo(time: Long) {
         scrollState.animateScrollBy(offset - x(time).coerceIn(0f, maxOffset))
+    }
+
+    /** Turns back, if it has to, to show the last half hour of [p], or all of a shorter one. */
+    suspend fun showEnd(p: Programme) {
+        val from = p.stop - minOf(p.stop - p.start, HALF_HOUR_MS)
+        if (from < leftTime) scrollTo(from)
     }
 }
 
@@ -235,9 +253,15 @@ fun GuideScreen(vm: MainViewModel) {
  * where it was last left, or else half an hour ago.
  */
 @Composable
-private fun rememberGuideTimeline(vm: MainViewModel, today: LocalDate, zone: ZoneId, resume: Boolean): GuideTimeline {
+private fun rememberGuideTimeline(
+    vm: MainViewModel,
+    today: LocalDate,
+    zone: ZoneId,
+    resume: Boolean,
+    hourWidth: Dp = HOUR_WIDTH,
+): GuideTimeline {
     val daysBack = vm.guideDaysBack
-    val pxPerMs = with(LocalDensity.current) { HOUR_WIDTH.toPx() } / HOUR_MS
+    val pxPerMs = with(LocalDensity.current) { hourWidth.toPx() } / HOUR_MS
     val timeline = remember(today, daysBack, pxPerMs) {
         GuideTimeline(
             from = today.minusDays(daysBack.toLong()).atStartOfDay(zone).toInstant().toEpochMilli(),
@@ -254,15 +278,21 @@ private fun rememberGuideTimeline(vm: MainViewModel, today: LocalDate, zone: Zon
     return timeline
 }
 
+/** Takes the remote back into the guide, once it's shown, from somewhere beside it. */
+internal class GuideReturn {
+    var focus: () -> Unit = {}
+}
+
 /**
  * On TV, the live channels as a guide under the channel that's on: its picture, with the list's header beside it and
- * what the remote is on in the guide, or else what's on the channel playing.
+ * what the remote is on in the guide, or else what's on the channel playing. Left from the channels' names or the
+ * picture, at the screen's left edge, calls [onMenu].
  */
 @Composable
-internal fun GuideHome(vm: MainViewModel, modifier: Modifier) {
+internal fun GuideHome(vm: MainViewModel, modifier: Modifier, onMenu: () -> Unit, back: GuideReturn) {
     val zone = ZoneId.systemDefault()
     val today = remember(vm.clock / HOUR_MS) { LocalDate.now() }
-    val timeline = rememberGuideTimeline(vm, today, zone, resume = false)
+    val timeline = rememberGuideTimeline(vm, today, zone, resume = false, hourWidth = HOME_HOUR_WIDTH)
     var pick by remember { mutableStateOf<GuidePick?>(null) }
     var focus by remember { mutableStateOf<GuideFocus?>(null) }
     // Back from full screen or another screen, the remote starts on the channel that's on.
@@ -276,7 +306,11 @@ internal fun GuideHome(vm: MainViewModel, modifier: Modifier) {
             val picture = Modifier
                 .fillMaxHeight()
                 .aspectRatio(16f / 9f)
-            if (vm.current != null) PreviewPlayer(vm, picture) else NoPreview(picture)
+            if (vm.current != null) {
+                PreviewPlayer(vm, picture, buttonsWhenFocused = true, onLeft = onMenu)
+            } else {
+                NoPreview(picture)
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 BrowseTopBar(vm, onMenu = null, clock = false)
@@ -288,12 +322,15 @@ internal fun GuideHome(vm: MainViewModel, modifier: Modifier) {
             GuideGrid(
                 vm = vm,
                 timeline = timeline,
-                channelWidth = 168.dp,
+                channelWidth = 192.dp,
                 onChannel = { vm.onChannelClick(it, vm.listChannels) },
                 onPick = { pick = it },
                 rowHeight = HOME_ROW_HEIGHT,
+                titlesOnly = true,
                 corner = { Today(vm.clock, zone) },
                 onFocus = { focus = it },
+                onLeftEdge = onMenu,
+                back = back,
             )
         }
     }
@@ -313,17 +350,13 @@ private fun FocusInfo(vm: MainViewModel, focus: GuideFocus?, today: LocalDate, z
             .clipToBounds()
             .padding(top = 4.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(channel.number.toString(), style = MaterialTheme.typography.labelMedium, color = Palette.Accent)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                channel.name,
-                style = MaterialTheme.typography.labelMedium,
-                color = Palette.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            channel.name,
+            style = MaterialTheme.typography.labelMedium,
+            color = Palette.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (p == null) {
             Text(channel.group, style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
             return@Column
@@ -457,8 +490,11 @@ private fun GuideGrid(
     onChannel: (Channel) -> Unit,
     onPick: (GuidePick) -> Unit,
     rowHeight: Dp = ROW_HEIGHT,
+    titlesOnly: Boolean = false,
     corner: @Composable () -> Unit = {},
     onFocus: (GuideFocus?) -> Unit = {},
+    onLeftEdge: (() -> Unit)? = null,
+    back: GuideReturn? = null,
 ) {
     val channels = vm.listChannels
     val listState = vm.guideListState
@@ -469,7 +505,10 @@ private fun GuideGrid(
     val tv = isTelevision()
     val platformScroll = LocalBringIntoViewSpec.current
     val rowScroll = remember(platformScroll, rowPx, tv) { if (tv) WholeRows(platformScroll, rowPx) else platformScroll }
-    val timeScroll = remember(platformScroll) { StillOnNames(platformScroll) }
+    val halfHourPx = timeline.x(timeline.from + HALF_HOUR_MS)
+    val timeScroll = remember(platformScroll, channelPx, halfHourPx) {
+        TimeScroll(platformScroll, channelPx, halfHourPx)
+    }
     var shownSelection by remember { mutableStateOf(vm.activeSelection) }
     LaunchedEffect(vm.activeSelection) {
         if (vm.activeSelection != shownSelection) {
@@ -479,11 +518,26 @@ private fun GuideGrid(
     }
     // The remote starts on what's on now on the channel that's playing, or else on the first, once its programmes are
     // in.
-    val startChannel = remember(channels) {
-        (channels.firstOrNull { vm.isPlaying(it) } ?: channels.firstOrNull())?.index
+    var startChannel by remember(channels) {
+        mutableStateOf((channels.firstOrNull { vm.isPlaying(it) } ?: channels.firstOrNull())?.index)
     }
     var startShown by remember { mutableStateOf(false) }
     val startFocus = rememberStartFocus(ready = startShown)
+    // Coming back, the remote goes to the channel it was last on, or else where it would start, if that's on screen.
+    var lastChannel by remember { mutableStateOf<Int?>(null) }
+    var returning by remember { mutableStateOf(false) }
+    if (back != null) SideEffect { back.focus = { returning = true } }
+    if (returning) {
+        LaunchedEffect(channels) {
+            // A new group's list goes back to its top first.
+            withFrameNanos { }
+            val shown = listState.layoutInfo.visibleItemsInfo.map { it.key }
+            startChannel = listOfNotNull(lastChannel, startChannel).firstOrNull { it in shown }
+                ?: shown.firstOrNull() as? Int
+            startFocus.requestFocusWhenShown()
+            returning = false
+        }
+    }
 
     Column(
         Modifier
@@ -545,14 +599,17 @@ private fun GuideGrid(
                         clock,
                         channelWidth,
                         rowHeight,
+                        titlesOnly,
                         startFocus = startFocus.takeIf { channel.index == startChannel },
                         onStartShown = { startShown = true },
                         onFocus = {
                             timeScroll.onName = it.onName
+                            lastChannel = it.channel.index
                             onFocus(it)
                         },
                         onChannel = onChannel,
                         onPick = onPick,
+                        onLeftEdge = onLeftEdge,
                     )
                 }
             }
@@ -561,17 +618,32 @@ private fun GuideGrid(
 }
 
 /**
- * Turns the timeline the way [platform] does to bring a focused programme into view, but not for a channel's name: on
- * TV that would move it a third of the way in, and the names don't move with the timeline, so it would keep turning.
+ * Turns the timeline only when a focused programme is out of view, and only as far as it takes to bring it in: on TV
+ * the platform would move every focused programme a third of the way in, and the times would shift with each press of
+ * the remote, up and down the channels too. In view is [enoughPx] of a programme on at the left edge, or else one
+ * that's all in view or starts in the first two-thirds. A channel's name never turns it: the names, [namesPx] wide,
+ * don't move with the timeline.
  */
 @OptIn(ExperimentalFoundationApi::class)
-private class StillOnNames(private val platform: BringIntoViewSpec) : BringIntoViewSpec {
+private class TimeScroll(
+    private val platform: BringIntoViewSpec,
+    private val namesPx: Float,
+    private val enoughPx: Float,
+) : BringIntoViewSpec {
     var onName = false
 
     override val scrollAnimationSpec: AnimationSpec<Float> get() = platform.scrollAnimationSpec
 
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-        if (onName) 0f else platform.calculateScrollDistance(offset, size, containerSize)
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        if (onName) return 0f
+        val width = containerSize - namesPx
+        val start = offset - namesPx
+        val end = start + size
+        // One on at the left edge is laid out from there (see ProgrammeStrip): this is all of it that's in view.
+        if (start < 1f) return (minOf(end, width) - minOf(enoughPx, width)).coerceAtMost(0f)
+        val far = width * 2 / 3
+        return if (end <= width || start <= far) 0f else minOf(start - far, end - width)
+    }
 }
 
 /**
@@ -598,11 +670,13 @@ private fun GuideRow(
     clock: Long,
     channelWidth: Dp,
     rowHeight: Dp,
+    titlesOnly: Boolean,
     startFocus: FocusRequester?,
     onStartShown: () -> Unit,
     onFocus: (GuideFocus) -> Unit,
     onChannel: (Channel) -> Unit,
     onPick: (GuidePick) -> Unit,
+    onLeftEdge: (() -> Unit)?,
 ) {
     val programmes by produceState(vm.cachedProgrammes(channel), channel.index, vm.guideVersion) {
         if (vm.guideLinked) value = vm.programmesFor(channel)
@@ -629,6 +703,7 @@ private fun GuideRow(
                 nameFocused = focused
                 if (focused) onFocus(GuideFocus(channel, now, onName = true))
             },
+            onLeft = onLeftEdge,
             modifier = Modifier
                 .width(channelWidth)
                 .fillMaxHeight()
@@ -640,6 +715,7 @@ private fun GuideRow(
             timeline = timeline,
             clock = clock,
             nowFocus = startFocus?.takeIf { onNow == true },
+            titlesOnly = titlesOnly,
             canCatchUp = { vm.canCatchUp(channel, it) },
             onClick = { onPick(GuidePick(channel, it)) },
             onFocused = { onFocus(GuideFocus(channel, it, onName = false)) },
@@ -657,10 +733,10 @@ private fun ChannelCell(
     playing: Boolean,
     onClick: () -> Unit,
     onFocusChanged: (Boolean) -> Unit,
+    onLeft: (() -> Unit)?,
     modifier: Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val quiet = if (focused) Palette.TextFocused else Palette.TextMuted
     Row(
         modifier
             .pictureFocus(focused, CellShape, scale = 1f)
@@ -670,6 +746,11 @@ private fun ChannelCell(
                 focused = it.hasFocus
                 onFocusChanged(it.hasFocus)
             }
+            .onPreviewKeyEvent { event ->
+                val left = onLeft.takeIf { event.key == Key.DirectionLeft }
+                if (left != null && event.type == KeyEventType.KeyDown) left()
+                left != null
+            }
             .clickable(onClick = onClick)
             .then(if (playing) Modifier.selectedMark() else Modifier)
             .padding(horizontal = 8.dp),
@@ -677,37 +758,20 @@ private fun ChannelCell(
     ) {
         ChannelLogo(channel, guideLogo, Modifier.size(width = 48.dp, height = 34.dp))
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    channel.number.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (playing) Palette.Accent else quiet,
-                    maxLines = 1,
-                )
-                if (channel.catchupDays > 0) {
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        Icons.Outlined.History,
-                        contentDescription = "Can be watched back",
-                        tint = quiet,
-                        modifier = Modifier.size(12.dp),
-                    )
-                }
-            }
-            Text(
-                channel.name,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            channel.name,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
 /**
- * One channel's programmes, placed on the shared time axis; only those near the screen are composed. [nowFocus], when
- * given, goes to what's on now.
+ * One channel's programmes, placed on the shared time axis; only those near the screen are composed. One on at the left
+ * edge starts there, so a remote going up and down the guide finds it where it's seen. [nowFocus], when given, goes to
+ * what's on now. With [titlesOnly], the blocks leave out times and marks that the guide shows elsewhere.
  */
 @Composable
 private fun ProgrammeStrip(
@@ -715,6 +779,7 @@ private fun ProgrammeStrip(
     timeline: GuideTimeline,
     clock: Long,
     nowFocus: FocusRequester?,
+    titlesOnly: Boolean,
     canCatchUp: (Programme) -> Boolean,
     onClick: (Programme) -> Unit,
     onFocused: (Programme) -> Unit,
@@ -725,17 +790,47 @@ private fun ProgrammeStrip(
         programmes.orEmpty().filter { it.stop > window.first && it.start < window.last }
     }
     val empty = programmes != null && programmes.isEmpty()
+    val scope = rememberCoroutineScope()
+    val blockFocus = remember { HashMap<Long, FocusRequester>() }
+    val goingBack = remember { arrayOfNulls<Job>(1) }
     Layout(
         content = {
-            shown.forEach { p ->
+            shown.forEachIndexed { i, p ->
                 key(p.start) {
-                    val focus = if (nowFocus != null && p.start <= clock && p.stop > clock) Modifier.focusRequester(nowFocus) else Modifier
+                    // Left goes back to what's on now before it goes to the channel's name, from off screen too: the
+                    // guide turns to it first, as a programme that gets the focus out of view loses it as it comes in.
+                    val back = shown.getOrNull(i - 1)?.takeIf { it.stop > clock - HALF_HOUR_MS }
+                    val focus = Modifier
+                        .focusRequester(blockFocus.getOrPut(p.start) { FocusRequester() })
+                        .then(
+                            if (back != null) {
+                                Modifier.onPreviewKeyEvent { event ->
+                                    if (event.key != Key.DirectionLeft) return@onPreviewKeyEvent false
+                                    if (event.type == KeyEventType.KeyDown && goingBack[0]?.isActive != true) {
+                                        goingBack[0] = scope.launch {
+                                            timeline.showEnd(back)
+                                            blockFocus[back.start]?.requestFocusWhenShown()
+                                        }
+                                    }
+                                    true
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .then(
+                            if (nowFocus != null && p.start <= clock && p.stop > clock) {
+                                Modifier.focusRequester(nowFocus)
+                            } else {
+                                Modifier
+                            },
+                        )
                     ProgrammeBlock(
                         p,
-                        timeline,
                         clock,
-                        canCatchUp(p),
-                        focus,
+                        catchup = !titlesOnly && canCatchUp(p),
+                        titleOnly = titlesOnly,
+                        focus = focus,
                         onClick = { onClick(p) },
                         onFocused = { onFocused(p) },
                     )
@@ -746,17 +841,18 @@ private fun ProgrammeStrip(
         modifier = modifier.clipToBounds(),
     ) { measurables, constraints ->
         val height = constraints.maxHeight
+        val offset = timeline.offset.roundToInt()
+        val lefts = IntArray(measurables.size)
         val placeables = measurables.mapIndexed { i, measurable ->
             val p = shown.getOrNull(i)
-            val width = if (p == null) constraints.maxWidth else timeline.x(p.stop).roundToInt() - timeline.x(p.start).roundToInt()
-            measurable.measure(Constraints.fixed(width.coerceAtLeast(1), height))
+                ?: return@mapIndexed measurable.measure(Constraints.fixed(constraints.maxWidth, height))
+            val start = timeline.x(p.start).roundToInt() - offset
+            val end = timeline.x(p.stop).roundToInt() - offset
+            lefts[i] = if (start < 0 && end > 0) 0 else start
+            measurable.measure(Constraints.fixed((end - lefts[i]).coerceAtLeast(1), height))
         }
         layout(constraints.maxWidth, height) {
-            val offset = timeline.offset.roundToInt()
-            placeables.forEachIndexed { i, placeable ->
-                val p = shown.getOrNull(i)
-                placeable.place(if (p == null) 0 else timeline.x(p.start).roundToInt() - offset, 0)
-            }
+            placeables.forEachIndexed { i, placeable -> placeable.place(lefts[i], 0) }
         }
     }
 }
@@ -764,9 +860,9 @@ private fun ProgrammeStrip(
 @Composable
 private fun ProgrammeBlock(
     p: Programme,
-    timeline: GuideTimeline,
     clock: Long,
     catchup: Boolean,
+    titleOnly: Boolean,
     focus: Modifier,
     onClick: () -> Unit,
     onFocused: () -> Unit,
@@ -774,7 +870,6 @@ private fun ProgrammeBlock(
     val time = rememberTimeFormatter()
     val past = p.stop <= clock
     val live = p.start <= clock && !past
-    val left = timeline.x(p.start).roundToInt()
     var focused by remember { mutableStateOf(false) }
     Box(
         Modifier
@@ -797,10 +892,11 @@ private fun ProgrammeBlock(
             }
             .then(focus)
             .clickable(onClick = onClick),
+        contentAlignment = if (titleOnly) Alignment.CenterStart else Alignment.TopStart,
     ) {
         Column(
             Modifier
-                .stickToLeftEdge { (timeline.offset.roundToInt() - left).coerceAtLeast(0) }
+                .hiddenWhenNarrow()
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -826,21 +922,23 @@ private fun ProgrammeBlock(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                "${time(p.start)} – ${time(p.stop)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (focused) Palette.TextFocused else Palette.TextMuted,
-                maxLines = 1,
-            )
+            if (!titleOnly) {
+                Text(
+                    "${time(p.start)} – ${time(p.stop)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (focused) Palette.TextFocused else Palette.TextMuted,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
 
-/** Keeps a programme's title in view while the start of its block is scrolled off to the left. */
-private fun Modifier.stickToLeftEdge(hiddenPx: () -> Int): Modifier = layout { measurable, constraints ->
-    val hidden = hiddenPx().coerceAtMost(constraints.maxWidth)
-    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth - hidden))
-    layout(constraints.maxWidth, placeable.height) { placeable.place(hidden, 0) }
+private fun Modifier.hiddenWhenNarrow(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minWidth = 0))
+    layout(constraints.maxWidth, placeable.height) {
+        if (constraints.maxWidth >= MIN_TEXT_WIDTH.roundToPx()) placeable.place(0, 0)
+    }
 }
 
 private fun Modifier.fadeBottom(): Modifier = this

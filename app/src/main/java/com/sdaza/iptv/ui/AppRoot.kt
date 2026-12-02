@@ -117,10 +117,12 @@ fun AppRoot(vm: MainViewModel) {
                 Screens(vm, tv, screenState)
             }
             val barTop = barAnchor.top
+            // On a TV the bottom has the subtitles, the programme and the row the remote is on going down a list; on a
+            // phone the top has the video.
             SnackbarHost(
                 snackbarHost,
                 Modifier
-                    .align(Alignment.BottomCenter)
+                    .align(if (tv) Alignment.TopCenter else Alignment.BottomCenter)
                     .then(
                         when {
                             tv -> Modifier.padding(horizontal = TV_SAFE_HORIZONTAL, vertical = TV_SAFE_VERTICAL)

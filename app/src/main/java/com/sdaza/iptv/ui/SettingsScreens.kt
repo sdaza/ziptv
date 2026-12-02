@@ -415,7 +415,8 @@ private fun SettingRow(
             .padding(horizontal = 8.dp)
             .clip(RowShape)
             .onFocusChanged { focused = it.hasFocus }
-            .clickable(enabled = onClick != null && !busy) { onClick?.invoke() }
+            // Disabled while busy, the row would lose a remote's focus to the top of the screen.
+            .clickable(enabled = onClick != null) { if (!busy) onClick?.invoke() }
             .padding(horizontal = 12.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -10,11 +10,13 @@ ziptv doesn't come with any channels. You need a playlist from an IPTV provider.
 
 ## Screenshots
 
-On a TV: channels with a live preview, the TV guide, the player and movies.
+On a TV: channels with a live preview, the TV guide, the player and movies. The group menu stays on the left. Live TV
+shows the channel that's on, with its picture and what's on now, over the group's channels: pick one to watch it. The
+guide button opens the programme grid, and pressing it again, or Back, returns to the channels.
 
 <p align="center">
-  <img src="docs/screenshots/tv-channels.jpg" width="49%" alt="Channels in a group, with what's on and a live preview">
-  <img src="docs/screenshots/tv-guide.jpg" width="49%" alt="The TV guide">
+  <img src="docs/screenshots/tv-channels.jpg" width="49%" alt="The channel that's on, over the group's channels">
+  <img src="docs/screenshots/tv-guide.jpg" width="49%" alt="The TV guide, opened with the guide button">
   <img src="docs/screenshots/tv-player.jpg" width="49%" alt="The player, showing the programme and what's next">
   <img src="docs/screenshots/tv-movies.jpg" width="49%" alt="Movies, with posters and ratings">
 </p>

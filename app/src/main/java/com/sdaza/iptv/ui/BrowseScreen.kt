@@ -2,11 +2,6 @@ package com.sdaza.iptv.ui
 
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -89,6 +84,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -264,40 +260,12 @@ private fun WideBrowse(vm: MainViewModel, start: StartFocus) {
     val menuFocus = remember { MenuFocus() }
     var contentFocused by remember { mutableStateOf(false) }
     val climbing = isTelevision() && !vm.searching && !vm.reordering
-    val tv = isTelevision()
-    // On TV the live guide has the screen to itself: the menu comes out over it, and goes once the remote leaves it.
-    val menuTucked = tv && vm.section == Section.Live && !vm.reordering
-    var menuOpen by remember { mutableStateOf(false) }
-    var menuFocused by remember { mutableStateOf(false) }
-    var focusMenu by remember { mutableStateOf(false) }
-    val guideReturn = remember { GuideReturn() }
-    val menuShown = !menuTucked || menuOpen || menuFocused
-    val openMenu = {
-        if (menuTucked) menuOpen = true
-        focusMenu = true
-    }
-    if (focusMenu && menuShown) {
-        LaunchedEffect(Unit) {
-            // Coming out, the menu only knows where its selected group is once it's composed.
-            withFrameNanos { }
-            menuFocus.focusSelected()
-            focusMenu = false
-        }
-    }
-    BackHandler(enabled = climbing && contentFocused) { openMenu() }
+    BackHandler(enabled = climbing && contentFocused) { menuFocus.focusSelected() }
     BackHandler(enabled = climbing && menuFocus.inGroups) { runCatching { menuFocus.top.requestFocus() } }
+    val channelsEntry = remember { ChannelsEntry() }
     // On TV the panel runs to the screen's edges, keeping what's in it inside the safe area.
-    val menuSpace = Modifier
-        .fillMaxHeight()
-        .then(
-            if (tv) {
-                Modifier.padding(start = TV_SAFE_HORIZONTAL, top = TV_SAFE_VERTICAL, bottom = TV_SAFE_VERTICAL)
-            } else {
-                Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
-            },
-        )
-        .width(220.dp)
-    Box(
+    val tv = isTelevision()
+    Row(
         Modifier
             .fillMaxSize()
             .background(Palette.Background)
@@ -309,72 +277,48 @@ private fun WideBrowse(vm: MainViewModel, start: StartFocus) {
                 },
             ),
     ) {
-        Row(Modifier.fillMaxSize()) {
-            Spacer(if (menuTucked) Modifier.width(TV_SAFE_HORIZONTAL) else menuSpace)
-            Row(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .then(
-                        if (tv) {
-                            Modifier.padding(
-                                end = TV_SAFE_HORIZONTAL,
-                                top = TV_SAFE_VERTICAL,
-                                bottom = TV_SAFE_VERTICAL,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .onFocusChanged { contentFocused = it.hasFocus },
-            ) {
-                WideContent(vm, start, onMenu = openMenu, guideReturn = guideReturn)
-            }
-        }
-        if (menuTucked) {
-            AnimatedVisibility(visible = menuShown, enter = fadeIn(), exit = fadeOut()) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.4f)),
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .background(Palette.Panel)
+                .then(
+                    if (tv) {
+                        Modifier.padding(start = TV_SAFE_HORIZONTAL, top = TV_SAFE_VERTICAL, bottom = TV_SAFE_VERTICAL)
+                    } else {
+                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
+                    },
                 )
-            }
-        }
-        AnimatedVisibility(
-            visible = menuShown,
-            enter = slideInHorizontally { -it },
-            exit = slideOutHorizontally { -it },
+                .width(220.dp)
+                .focusProperties {
+                    // From the groups, the channel list beside them rather than whatever is level with the group.
+                    exit = { direction ->
+                        val toList = direction == FocusDirection.Right && menuFocus.inGroups
+                        (if (toList) channelsEntry.target() else null) ?: FocusRequester.Default
+                    }
+                }
+                .focusGroup(),
         ) {
-            Box(
-                Modifier
-                    .background(Palette.Panel)
-                    .then(menuSpace)
-                    .onFocusChanged {
-                        if (menuFocused && !it.hasFocus) menuOpen = false
-                        menuFocused = it.hasFocus
-                    }
-                    .focusProperties {
-                        // Nothing in the guide lines up with the menu out over it.
-                        if (menuTucked) {
-                            exit = { direction ->
-                                if (direction == FocusDirection.Right) {
-                                    guideReturn.focus()
-                                    FocusRequester.Cancel
-                                } else {
-                                    FocusRequester.Default
-                                }
-                            }
-                        }
-                    }
-                    .focusGroup(),
-            ) {
-                GroupPanel(
-                    vm,
-                    onDone = { if (menuTucked) guideReturn.focus() },
-                    inlineActions = true,
-                    menuFocus = menuFocus,
+            GroupPanel(vm, onDone = {}, inlineActions = true, menuFocus = menuFocus)
+        }
+        Row(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .then(
+                    if (tv) {
+                        Modifier.padding(
+                            start = 12.dp,
+                            end = TV_SAFE_HORIZONTAL,
+                            top = TV_SAFE_VERTICAL,
+                            bottom = TV_SAFE_VERTICAL,
+                        )
+                    } else {
+                        Modifier
+                    },
                 )
-            }
+                .onFocusChanged { contentFocused = it.hasFocus },
+        ) {
+            WideContent(vm, start, onMenu = { menuFocus.focusSelected() }, channelsEntry = channelsEntry)
         }
     }
 }
@@ -392,7 +336,12 @@ internal class PreviewFocus {
 }
 
 @Composable
-private fun RowScope.WideContent(vm: MainViewModel, start: StartFocus, onMenu: () -> Unit, guideReturn: GuideReturn) {
+private fun RowScope.WideContent(
+    vm: MainViewModel,
+    start: StartFocus,
+    onMenu: () -> Unit,
+    channelsEntry: ChannelsEntry,
+) {
     if (vm.section != Section.Live) {
         Column(
             Modifier
@@ -413,7 +362,7 @@ private fun RowScope.WideContent(vm: MainViewModel, start: StartFocus, onMenu: (
                 .weight(1f)
                 .fillMaxHeight(),
             onMenu = onMenu,
-            back = guideReturn,
+            entry = channelsEntry,
         )
         return
     }
@@ -929,8 +878,15 @@ private fun PanelAction(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
+/** [onGuide], when given, takes the guide button in place of opening the guide's own screen; [guideShown] marks it. */
 @Composable
-internal fun BrowseTopBar(vm: MainViewModel, onMenu: (() -> Unit)?, clock: Boolean = onMenu == null) {
+internal fun BrowseTopBar(
+    vm: MainViewModel,
+    onMenu: (() -> Unit)?,
+    clock: Boolean = onMenu == null,
+    onGuide: (() -> Unit)? = null,
+    guideShown: Boolean = false,
+) {
     val searchButton = remember { FocusRequester() }
     val orderButton = remember { FocusRequester() }
     var started by remember { mutableStateOf<FocusRequester?>(null) }
@@ -996,7 +952,13 @@ internal fun BrowseTopBar(vm: MainViewModel, onMenu: (() -> Unit)?, clock: Boole
                 }
                 if (vm.canSortChannels) OrderButton(vm, Modifier.focusRequester(orderButton))
                 if (vm.section == Section.Live) {
-                    IconButton(onClick = vm::openGuide) { Icon(Icons.Outlined.ViewTimeline, contentDescription = "TV guide") }
+                    IconButton(onClick = onGuide ?: vm::openGuide) {
+                        Icon(
+                            Icons.Outlined.ViewTimeline,
+                            contentDescription = "TV guide",
+                            tint = if (guideShown) Palette.Accent else LocalContentColor.current,
+                        )
+                    }
                 }
                 IconButton(onClick = vm::openSearch, modifier = Modifier.focusRequester(searchButton)) {
                     Icon(Icons.Filled.Search, contentDescription = "Search")

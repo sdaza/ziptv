@@ -1,0 +1,7 @@
+---
+description: Keep README.md and its screenshots in step with user-visible changes
+alwaysApply: true
+---
+
+If a change alters what a user sees, or how they install or use the app, update `README.md` and the screenshots it
+shows (`docs/screenshots/`) in the same change.

@@ -30,6 +30,7 @@ import com.sdaza.iptv.data.Backup
 import com.sdaza.iptv.data.BackupException
 import com.sdaza.iptv.data.Category
 import com.sdaza.iptv.data.Channel
+import com.sdaza.iptv.data.ChannelSort
 import com.sdaza.iptv.data.DAY_MS
 import com.sdaza.iptv.data.DEFAULT_USER_AGENT
 import com.sdaza.iptv.data.EpgRepository
@@ -59,10 +60,12 @@ import com.sdaza.iptv.data.groupKeyName
 import com.sdaza.iptv.data.isNewerVersion
 import com.sdaza.iptv.data.looksAdult
 import com.sdaza.iptv.data.moveAmong
+import com.sdaza.iptv.data.nameRanks
 import com.sdaza.iptv.data.needsServerZone
 import com.sdaza.iptv.data.placeAmong
 import com.sdaza.iptv.data.readBackup
 import com.sdaza.iptv.data.sortedByName
+import com.sdaza.iptv.data.sortedByRank
 import com.sdaza.iptv.data.target
 import com.sdaza.iptv.data.xtreamLogin
 import com.sdaza.iptv.player.RemoteControls
@@ -227,10 +230,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var groupOrder by mutableStateOf(prefs.groupOrder)
     private var categoryOrder by mutableStateOf(prefs.categoryOrder)
     private var channelOrder by mutableStateOf(prefs.channelOrder)
+    var channelSort by mutableStateOf(prefs.channelSort)
+        private set
     private var watched by mutableStateOf(prefs.watched)
     private var recent by mutableStateOf(prefs.recent)
     private var recentBeforeLast: List<FavoriteRef> = emptyList()
     private var recentSince = 0L
+    /**
+     * Recent as it was when the list on screen opened, for [ChannelSort.LastWatched]: sorted by Recent itself, each
+     * channel tuned to would jump to the top of the list under the remote.
+     */
+    private var recentAtOpen by mutableStateOf(prefs.recent)
 
     var playlist by mutableStateOf<Playlist?>(null)
         private set
@@ -411,6 +421,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .filter { it.group !in blocked }
     }
 
+    /** Where each channel comes in the whole playlist sorted by name, by [Channel.index]. */
+    private val channelNameRanks: IntArray by derivedStateOf { nameRanks(playlist?.channels.orEmpty()) { it.name } }
+
+    /** Addresses of the channels watched lately, latest first, as [recentAtOpen] has them. */
+    private val lastWatchedOrder: List<String> by derivedStateOf {
+        val p = playlist ?: return@derivedStateOf emptyList()
+        recentAtOpen.mapNotNull { (p.byUrl[it.url] ?: p.byName[it.name.lowercase()])?.url }
+    }
+
+    /** [channels] in the order chosen for channel lists. */
+    private fun sortedAsChosen(channels: List<Channel>): List<Channel> = when (channelSort) {
+        ChannelSort.Default -> channels
+        ChannelSort.Name -> sortedByRank(channels, channelNameRanks)
+        ChannelSort.LastWatched -> applyOrder(channels, lastWatchedOrder) { it.url }
+    }
+
     private val continueMovies: List<WatchEntry> by derivedStateOf {
         watched.values.filter { !it.isEpisode && entryAccessible(it) }.sortedByDescending { it.updatedAt }
     }
@@ -460,13 +486,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val listChannels: List<Channel> by derivedStateOf {
         val q = query.trim()
         if (searching && q.isNotEmpty()) {
-            visibleChannels.filter { it.name.contains(q, ignoreCase = true) }
+            sortedAsChosen(visibleChannels.filter { it.name.contains(q, ignoreCase = true) })
         } else {
             when (val s = selection) {
-                GroupSel.Favorites -> favoriteChannels
+                GroupSel.Favorites -> sortedAsChosen(favoriteChannels)
                 GroupSel.Recent -> recentChannels
-                GroupSel.All -> visibleChannels
-                is GroupSel.Named -> if (accessible(s.name)) orderedByGroup[s.name].orEmpty() else emptyList()
+                GroupSel.All -> sortedAsChosen(visibleChannels)
+                is GroupSel.Named -> if (accessible(s.name)) sortedAsChosen(orderedByGroup[s.name].orEmpty()) else emptyList()
                 else -> emptyList()
             }
         }
@@ -509,13 +535,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             is GroupSel.Vod -> s.name
         }
 
+    /** The channel list on screen follows [channelSort]: Recent always lists the latest first. */
+    val canSortChannels: Boolean
+        get() = section == Section.Live && !searching && selection != GroupSel.Recent && listChannels.size > 1
+
     val canReorder: Boolean
-        get() = section == Section.Live && !searching &&
+        get() = section == Section.Live && !searching && channelSort == ChannelSort.Default &&
             (selection == GroupSel.Favorites || selection is GroupSel.Named) && listChannels.size > 1
 
     /** Channels on screen can be dragged into a new order; in All channels each stays within its group. */
     val canDragChannels: Boolean
         get() = section == Section.Live && !searching && !reordering && listChannels.size > 1 &&
+            channelSort == ChannelSort.Default &&
             (selection == GroupSel.All || selection == GroupSel.Favorites || selection is GroupSel.Named)
 
     init {
@@ -1465,6 +1496,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             is GroupSel.Continue -> showVodGroup(target.section, target)
             else -> {
                 selection = target
+                recentAtOpen = recent
                 scrollRequest = 0
                 if (keep && !locked) prefs.lastGroup = encodeSelection(target)
             }
@@ -1543,6 +1575,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         snack = Snack(if (existing != null) "Removed from favorites" else "Added to favorites")
     }
 
+    fun chooseChannelSort(sort: ChannelSort) {
+        if (sort == channelSort) return
+        channelSort = sort
+        prefs.channelSort = sort
+        recentAtOpen = recent
+        scrollRequest = 0
+        // Zapping from the channel that's on follows the list in its new order.
+        current?.let { playing -> if (listChannels.any { it.index == playing.index }) zapList = listChannels }
+    }
+
     fun startReorder() {
         if (!canReorder) return
         reorderItems.clear()
@@ -1615,7 +1657,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** All channels is the groups one after another, so there a channel moves within its own group. */
     private fun orderScope(channel: Channel): Pair<GroupSel, List<Channel>>? {
-        if (section != Section.Live || searching || reordering) return null
+        if (section != Section.Live || searching || reordering || channelSort != ChannelSort.Default) return null
         val scope = when (val s = selection) {
             GroupSel.All -> GroupSel.Named(channel.group)
             GroupSel.Favorites, is GroupSel.Named -> s
@@ -1850,6 +1892,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         recent = prefs.recent
         recentBeforeLast = emptyList()
         recentSince = 0L
+        recentAtOpen = recent
         hasPin = prefs.hasPin
         playlistUpdatedAt = prefs.playlistUpdatedAt
         guideUpdatedAt = prefs.guideUpdatedAt
@@ -1864,6 +1907,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         groupOrder = prefs.groupOrder
         categoryOrder = prefs.categoryOrder
         channelOrder = prefs.channelOrder
+        channelSort = prefs.channelSort
         watched = prefs.watched
         selection = decodeSelection(prefs.lastGroup)
         scrollRequest = 0
@@ -2117,7 +2161,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun listFor(channel: Channel): List<Channel> =
         zapList.takeIf { list -> list.any { it.index == channel.index } }
             ?: listChannels.takeIf { list -> list.any { it.index == channel.index } }
-            ?: orderedByGroup[channel.group].orEmpty()
+            ?: sortedAsChosen(orderedByGroup[channel.group].orEmpty())
 
     private fun resumeLastChannel() {
         if (!resumeLast || current != null || vodNow != null || screen != Screen.Browse || section != Section.Live) return

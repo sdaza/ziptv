@@ -67,6 +67,35 @@ class OrderingTest {
     }
 
     @Test
+    fun numbersCompareByValueWhateverTheirZeros() {
+        val names = listOf("Box 10", "Box 007", "Box 0", "Box", "Box 9", "Box 00", "Box 1 4K", "Box 1")
+        assertEquals(
+            listOf("Box", "Box 0", "Box 00", "Box 1", "Box 1 4K", "Box 007", "Box 9", "Box 10"),
+            sortedByName(names) { it },
+        )
+    }
+
+    @Test
+    fun nameRanksPlaceEachItemWhereSortingByNamePutsIt() {
+        val names = listOf("Sport 10", "apple", "Sport 2", "Árbol")
+        val ranks = nameRanks(names) { it }
+        assertEquals(listOf(3, 0, 2, 1), ranks.toList())
+        assertEquals(sortedByName(names) { it }, names.indices.sortedBy { ranks[it] }.map { names[it] })
+        assertEquals(0, nameRanks(emptyList<String>()) { it }.size)
+    }
+
+    @Test
+    fun channelsSortByRankKeepingTiesInOrder() {
+        val channels = listOf("d", "a", "c", "b", "x").mapIndexed { i, name ->
+            Channel(i, i + 1, name, "url$i", null, "News", null, null, null, null)
+        }
+        val ranks = intArrayOf(2, 0, 1, 0)
+        assertEquals(listOf("a", "b", "c", "d", "x"), sortedByRank(channels, ranks).map { it.name })
+        assertEquals(listOf("c", "d"), sortedByRank(listOf(channels[0], channels[2]), ranks).map { it.name })
+        assertEquals(emptyList<Channel>(), sortedByRank(emptyList(), ranks))
+    }
+
+    @Test
     fun playlistChangesAreCountedByUrl() {
         fun playlist(vararg urls: String) = Playlist(
             urls.mapIndexed { i, url -> Channel(i, i + 1, "Channel $i", url, null, "News", null, null, null, null) },

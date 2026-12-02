@@ -49,6 +49,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.FormatListNumbered
@@ -78,6 +79,7 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -130,6 +132,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sdaza.iptv.data.Channel
+import com.sdaza.iptv.data.ChannelSort
 import com.sdaza.iptv.data.GroupSel
 import com.sdaza.iptv.data.Move
 import com.sdaza.iptv.data.Programme
@@ -841,14 +844,14 @@ private fun PanelAction(icon: ImageVector, label: String, onClick: () -> Unit) {
 @Composable
 private fun BrowseTopBar(vm: MainViewModel, onMenu: (() -> Unit)?) {
     val searchButton = remember { FocusRequester() }
-    val reorderButton = remember { FocusRequester() }
+    val orderButton = remember { FocusRequester() }
     var started by remember { mutableStateOf<FocusRequester?>(null) }
     if (isTelevision()) {
         // Leaving search or reordering, the remote goes back to the button that started it.
         LaunchedEffect(vm.searching, vm.reordering) {
             when {
                 vm.searching -> started = searchButton
-                vm.reordering -> started = reorderButton
+                vm.reordering -> started = orderButton
                 else -> started?.let {
                     started = null
                     it.requestFocusWhenShown()
@@ -903,11 +906,7 @@ private fun BrowseTopBar(vm: MainViewModel, onMenu: (() -> Unit)?) {
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
                 }
-                if (vm.canReorder) {
-                    IconButton(onClick = vm::startReorder, modifier = Modifier.focusRequester(reorderButton)) {
-                        Icon(Icons.Outlined.SwapVert, contentDescription = "Reorder channels")
-                    }
-                }
+                if (vm.canSortChannels) OrderButton(vm, Modifier.focusRequester(orderButton))
                 if (vm.section == Section.Live) {
                     IconButton(onClick = vm::openGuide) { Icon(Icons.Outlined.ViewTimeline, contentDescription = "TV guide") }
                 }
@@ -918,6 +917,52 @@ private fun BrowseTopBar(vm: MainViewModel, onMenu: (() -> Unit)?) {
         }
     }
 }
+
+/** How channel lists are sorted; a list in its default order can also be put in an order of the viewer's own. */
+@Composable
+private fun OrderButton(vm: MainViewModel, modifier: Modifier) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = modifier) {
+            Icon(vm.channelSort.icon, contentDescription = "Channel order: ${vm.channelSort.label}")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            ChannelSort.entries.forEach { sort ->
+                DropdownMenuItem(
+                    text = { Text(sort.label) },
+                    leadingIcon = {
+                        if (sort == vm.channelSort) Icon(Icons.Filled.Check, contentDescription = null, tint = Palette.Accent)
+                    },
+                    onClick = {
+                        open = false
+                        vm.chooseChannelSort(sort)
+                    },
+                )
+            }
+            if (vm.canReorder) {
+                HorizontalDivider(color = Palette.Divider)
+                MenuItem("Reorder list…", Icons.Outlined.SwapVert) {
+                    open = false
+                    vm.startReorder()
+                }
+            }
+        }
+    }
+}
+
+private val ChannelSort.label: String
+    get() = when (this) {
+        ChannelSort.Default -> "Default order"
+        ChannelSort.Name -> "A–Z"
+        ChannelSort.LastWatched -> "Last watched"
+    }
+
+private val ChannelSort.icon: ImageVector
+    get() = when (this) {
+        ChannelSort.Default -> Icons.AutoMirrored.Filled.Sort
+        ChannelSort.Name -> Icons.Filled.SortByAlpha
+        ChannelSort.LastWatched -> Icons.Outlined.History
+    }
 
 @Composable
 private fun RowScope.ReorderBar(vm: MainViewModel) {

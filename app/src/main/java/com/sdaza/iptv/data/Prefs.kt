@@ -77,6 +77,10 @@ class Prefs(context: Context) {
         get() = stringLists("channelOrder")
         set(value) = putStringLists("channelOrder", value)
 
+    var channelSort: ChannelSort
+        get() = ChannelSort.entries.firstOrNull { it.name == sp.getString("channelSort", null) } ?: ChannelSort.Default
+        set(value) = sp.edit { putString("channelSort", value.name) }
+
     /** Movie and show category names in order, per section key. */
     var categoryOrder: Map<String, List<String>>
         get() = stringLists("categoryOrder")

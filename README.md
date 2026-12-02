@@ -32,7 +32,8 @@ The screenshots use the test server in `.devtest/`, so the channels, posters and
 ## Features
 
 - **Live TV** from an M3U/M3U8 link or an Xtream Codes account, with favorites, recently watched, search, channels
-  you can reorder, and groups you can reorder, hide or block behind a PIN. Adult groups start blocked.
+  in the provider's order, A–Z, the last watched first or an order of your own, and groups you can reorder, hide or
+  block behind a PIN. Adult groups start blocked.
 - **TV guide** from XMLTV: what's on now and next for each channel, and a full guide grid. The guide comes from the
   playlist or the Xtream server unless you set your own.
 - **Catch-up** for past programmes on channels whose provider keeps an archive.

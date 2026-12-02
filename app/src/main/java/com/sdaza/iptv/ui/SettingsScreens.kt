@@ -223,7 +223,7 @@ fun SettingsScreen(vm: MainViewModel) {
                             subtitle = if (vm.matchFrameRateLive) {
                                 "In full screen, a channel with another frame rate turns the TV dark for a moment"
                             } else {
-                                "Only movies and episodes switch it; channels change without going dark, unless you choose the Hz button in the player"
+                                "Only movies and episodes switch it; channels, and programmes watched back, change without going dark unless you choose the Hz button in the player"
                             },
                             onClick = vm::toggleMatchFrameRateLive,
                             trailing = {

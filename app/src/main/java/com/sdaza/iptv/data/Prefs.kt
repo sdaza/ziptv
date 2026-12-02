@@ -169,7 +169,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("matchFrameRate", true)
         set(value) = sp.edit { putBoolean("matchFrameRate", value) }
 
-    /** [matchFrameRate] for live channels as well as movies and episodes: every channel change can black the TV out. */
+    /**
+     * [matchFrameRate] for live channels, and their programmes watched back, as well as movies and episodes: every
+     * channel change can black the TV out.
+     */
     var matchFrameRateLive: Boolean
         get() = sp.getBoolean("matchFrameRateLive", false)
         set(value) = sp.edit { putBoolean("matchFrameRateLive", value) }

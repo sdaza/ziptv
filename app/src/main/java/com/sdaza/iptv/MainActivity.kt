@@ -72,12 +72,15 @@ class MainActivity : FragmentActivity() {
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
                     snapshotFlow {
+                        // A channel's programme watched back is the channel's: it goes by the channels' setting and pin.
+                        val archive = vm.vodNow?.channel != null
+                        val movie = vm.vodNow != null && !archive
                         RateSource(
                             on = vm.matchFrameRate,
                             fps = vm.tv.frameRate,
-                            follows = vm.vodNow != null || vm.liveFullscreen && vm.matchFrameRateLive,
+                            follows = movie || (vm.liveFullscreen || archive) && vm.matchFrameRateLive,
                             channels = vm.matchFrameRateLive,
-                            pinned = vm.pinnedFrameRate?.takeIf { vm.liveInPlayer },
+                            pinned = vm.pinnedFrameRate?.takeIf { vm.liveInPlayer || archive },
                         )
                     }.collectLatest { source ->
                         when {
@@ -161,8 +164,8 @@ class MainActivity : FragmentActivity() {
 private const val REFRESH_RATE_HOLD_MS = 5_000L
 
 /**
- * What the TV's refresh rate goes by: a live channel's rate [pinned] in the player before anything, or else the video's
- * [fps] when the rate [follows] it, and whether [channels] ever set it.
+ * What the TV's refresh rate goes by: a live channel's rate [pinned] in the player, or as its programmes are watched
+ * back, before anything; or else the video's [fps] when the rate [follows] it, and whether [channels] ever set it.
  */
 private data class RateSource(
     val on: Boolean,

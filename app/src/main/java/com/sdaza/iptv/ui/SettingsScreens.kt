@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SettingsBackupRestore
 import androidx.compose.material.icons.outlined.SlowMotionVideo
 import androidx.compose.material.icons.outlined.SurroundSound
+import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -306,6 +307,26 @@ fun SettingsScreen(vm: MainViewModel) {
                             "options · pull down the channel list to refresh"
                     },
                 )
+                val update = vm.appUpdate
+                SettingRow(
+                    icon = Icons.Outlined.SystemUpdateAlt,
+                    title = when (update) {
+                        is AppUpdate.Available -> "Update to ${update.release.version}"
+                        is AppUpdate.Downloading -> "Downloading ${update.release.version}"
+                        is AppUpdate.Downloaded -> "Install ${update.release.version}"
+                        else -> "Check for updates"
+                    },
+                    subtitle = when (update) {
+                        AppUpdate.Unchecked -> "Looks for a newer ziptv on GitHub"
+                        AppUpdate.Checking -> "Checking…"
+                        AppUpdate.Latest -> "You have the latest version"
+                        is AppUpdate.Available -> "A newer ziptv is out · ${if (tv) "select" else "tap"} to see what's new"
+                        is AppUpdate.Downloading -> update.percent?.let { "$it% downloaded" } ?: "Starting the download…"
+                        is AppUpdate.Downloaded -> "${if (tv) "Select" else "Tap"} to open the installer again"
+                    },
+                    busy = update == AppUpdate.Checking || update is AppUpdate.Downloading,
+                    onClick = vm::selectAppUpdate,
+                )
             }
         }
     }
@@ -371,7 +392,40 @@ fun SettingsScreen(vm: MainViewModel) {
             dismissButton = { TextButton(onClick = vm::dismissRestore) { Text("Cancel") } },
         )
     }
+
+    vm.updateOffer?.let { release ->
+        AlertDialog(
+            onDismissRequest = vm::dismissUpdateOffer,
+            containerColor = Palette.Raised,
+            title = { Text("ziptv ${release.version} is out", style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    release.changes.take(MAX_CHANGES).forEach { change ->
+                        Text("• $change", color = Palette.TextSecondary)
+                    }
+                    if (release.changes.size > MAX_CHANGES) {
+                        Text("…and ${plural(release.changes.size - MAX_CHANGES, "more change")}", color = Palette.TextSecondary)
+                    }
+                    Text(
+                        buildString {
+                            append("It installs over this version and keeps your channels and settings.")
+                            if (!vm.canInstallUpdates) {
+                                append(" The first time, Android asks you to let ziptv install apps: turn that on and go back")
+                                append(if (tv) ", then select Install again." else ".")
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.TextSecondary,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = vm::installUpdate) { Text("Install") } },
+            dismissButton = { TextButton(onClick = vm::dismissUpdateOffer) { Text("Not now") } },
+        )
+    }
 }
+
+private const val MAX_CHANGES = 6
 
 private fun subscriptionText(info: AccountInfo, now: Long): String {
     val status = info.status?.takeUnless { it.equals("Active", ignoreCase = true) }

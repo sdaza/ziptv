@@ -68,8 +68,11 @@ ziptv isn't on Google Play: you download its app file, `ziptv.apk`, and install 
 Then open ziptv and add your playlist. If Google Play Protect warns that it doesn't know the app, choose to install it
 anyway: ziptv isn't on Google Play, so Play Protect hasn't seen it.
 
-To update, install the new `ziptv.apk` the same way; your channels and settings stay. ziptv needs Android 8.0 or later
-on an ARM device, which covers nearly every TV, TV box, phone and tablet.
+To update from ziptv 3.1 on, choose **Settings → Check for updates**: ziptv downloads the newest release from GitHub,
+checks it against its SHA-256 and opens Android's installer. The first time, Android asks you to let ziptv install
+apps: turn it on and go back, and on a TV select **Install** in ziptv again. Or install the new `ziptv.apk` the same
+way as the first one. Either way, your channels and settings stay. ziptv needs Android 8.0 or later on an ARM device,
+which covers nearly every TV, TV box, phone and tablet.
 
 <details>
 <summary>Installing from a computer, and checking a download</summary>
@@ -139,7 +142,9 @@ GitHub Actions builds every release ([`release.yml`](.github/workflows/release.y
    git push origin main v2.9.3
    ```
 3. The workflow runs the unit tests, builds the APK with the release key, checks its certificate and publishes the
-   release with the APK, its checksum and the commits since the previous tag.
+   release with the APK, its checksum and the commits since the previous tag. **Check for updates** in the app reads
+   the latest release through GitHub's API and needs those two files to keep their names, `ziptv.apk` and
+   `ziptv.apk.sha256`.
 
 The release key comes from the `RELEASE_KEYSTORE_BASE64` repository secret, which you can set with
 `base64 -i signing/iptv.keystore | gh secret set RELEASE_KEYSTORE_BASE64`. Every push to `main` and every pull

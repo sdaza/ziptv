@@ -1,6 +1,8 @@
 package com.sdaza.iptv.ui
 
 import android.app.Application
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.text.format.DateFormat
@@ -15,12 +17,15 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaMetadata
 import com.sdaza.iptv.BuildConfig
 import com.sdaza.iptv.PlaybackService
 import com.sdaza.iptv.data.AccountInfo
+import com.sdaza.iptv.data.AppRelease
+import com.sdaza.iptv.data.AppUpdates
 import com.sdaza.iptv.data.Backup
 import com.sdaza.iptv.data.BackupException
 import com.sdaza.iptv.data.Category
@@ -51,6 +56,7 @@ import com.sdaza.iptv.data.catchupUrl
 import com.sdaza.iptv.data.friendlyMessage
 import com.sdaza.iptv.data.groupKey
 import com.sdaza.iptv.data.groupKeyName
+import com.sdaza.iptv.data.isNewerVersion
 import com.sdaza.iptv.data.looksAdult
 import com.sdaza.iptv.data.moveAmong
 import com.sdaza.iptv.data.needsServerZone
@@ -72,6 +78,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
@@ -84,6 +91,18 @@ enum class Screen { Setup, Browse, Guide, Settings, Groups, MovieDetails, Series
 class PinRequest(val title: String, val create: Boolean, val onSuccess: () -> Unit)
 
 class Snack(val text: String, val action: String? = null, val onAction: (() -> Unit)? = null)
+
+/** Where Settings' look for a newer ziptv on GitHub has got to. */
+sealed interface AppUpdate {
+    data object Unchecked : AppUpdate
+    data object Checking : AppUpdate
+    data object Latest : AppUpdate
+    data class Available(val release: AppRelease) : AppUpdate
+    /** [percent] of the app file downloaded, or null until its size is known. */
+    data class Downloading(val release: AppRelease, val percent: Int?) : AppUpdate
+    /** Downloaded and handed to the system installer, which can be opened again if it was closed. */
+    data class Downloaded(val release: AppRelease, val apk: File) : AppUpdate
+}
 
 /** A channel's place in the list its order is kept for; [inGroup] when that's its group, not the list on screen. */
 class MovePosition(val index: Int, val last: Int, val inGroup: Boolean)
@@ -153,6 +172,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val playlists = PlaylistRepository(app, http)
     private val guide = EpgRepository(app, http)
     private val vod = VodRepository(http)
+    private val updates = AppUpdates(http)
+    private val updatesDir = File(app.cacheDir, "updates")
 
     val tv = TvPlayer(app, prefs.audioPassthrough)
     val channelListState = LazyListState()
@@ -333,6 +354,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** A backup file that was opened and waits for the viewer to confirm restoring it. */
     var pendingRestore by mutableStateOf<Backup?>(null)
         private set
+    var appUpdate by mutableStateOf<AppUpdate>(AppUpdate.Unchecked)
+        private set
+    /** A newer release that was found and waits for the viewer to choose to install it. */
+    var updateOffer by mutableStateOf<AppRelease?>(null)
+        private set
 
     val hasVod: Boolean get() = source?.type == SourceType.XTREAM
 
@@ -497,6 +523,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         PlaybackService.player = RemoteControls(tv.player, ::playFromRemote, ::skipFromRemote)
         viewModelScope.launch { snapshotFlow { nowShowing() }.collect(tv::setMetadata) }
         viewModelScope.launch { startup() }
+        // The installer copies an update before it installs it, so the one downloaded last time isn't needed.
+        viewModelScope.launch(Dispatchers.IO) { updatesDir.deleteRecursively() }
         viewModelScope.launch {
             while (isActive) {
                 clock = System.currentTimeMillis()
@@ -1865,6 +1893,83 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // endregion
 
+    // region App updates
+
+    fun selectAppUpdate() {
+        when (val update = appUpdate) {
+            AppUpdate.Unchecked, AppUpdate.Latest -> checkForUpdate()
+            is AppUpdate.Available -> updateOffer = update.release
+            is AppUpdate.Downloaded -> openInstaller(update.apk)
+            AppUpdate.Checking, is AppUpdate.Downloading -> Unit
+        }
+    }
+
+    private fun checkForUpdate() {
+        appUpdate = AppUpdate.Checking
+        viewModelScope.launch {
+            appUpdate = try {
+                val release = withContext(Dispatchers.IO) { updates.latest() }
+                if (release != null && isNewerVersion(release.version, BuildConfig.VERSION_NAME)) {
+                    updateOffer = release
+                    AppUpdate.Available(release)
+                } else {
+                    AppUpdate.Latest
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                snack = Snack("Couldn't check for updates: ${e.friendlyMessage()}")
+                AppUpdate.Unchecked
+            }
+        }
+    }
+
+    /** Android lets this app install updates; until then the installer asks the viewer to allow it first. */
+    val canInstallUpdates: Boolean
+        get() = getApplication<Application>().packageManager.canRequestPackageInstalls()
+
+    fun dismissUpdateOffer() {
+        updateOffer = null
+    }
+
+    fun installUpdate() {
+        val release = updateOffer ?: return
+        updateOffer = null
+        appUpdate = AppUpdate.Downloading(release, null)
+        viewModelScope.launch {
+            appUpdate = try {
+                val apk = withContext(Dispatchers.IO) {
+                    updatesDir.deleteRecursively()
+                    updatesDir.mkdirs()
+                    File(updatesDir, "ziptv-${release.version}.apk").also { file ->
+                        updates.download(release, file) { percent -> appUpdate = AppUpdate.Downloading(release, percent) }
+                    }
+                }
+                openInstaller(apk)
+                AppUpdate.Downloaded(release, apk)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                snack = Snack("Couldn't download the update: ${e.friendlyMessage()}")
+                AppUpdate.Available(release)
+            }
+        }
+    }
+
+    private fun openInstaller(apk: File) {
+        val app = getApplication<Application>()
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(FileProvider.getUriForFile(app, "${app.packageName}.updates", apk), APK_TYPE)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            app.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            snack = Snack("This device has no installer to open the update with.")
+        }
+    }
+
+    // endregion
+
     // region Live playback
 
     fun isPlaying(channel: Channel) = current?.index == channel.index
@@ -2405,6 +2510,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         const val ZAP_SETTLE_MS = 400L
         const val SLEEP_WARNING_MS = 60_000L
         const val MAX_BACKUP_BYTES = 5_000_000
+        const val APK_TYPE = "application/vnd.android.package-archive"
         const val CACHE_FORMAT = 2
         const val GUIDE_FORMAT = 2
         const val MINUTE_MS = 60_000L

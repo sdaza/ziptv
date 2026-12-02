@@ -300,15 +300,25 @@ fun rememberStartFocus(ready: Boolean = true): FocusRequester {
     return focus
 }
 
-private object FocusFrame : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode = FocusFrameNode(interactionSource)
-
-    override fun equals(other: Any?): Boolean = other === this
-
-    override fun hashCode(): Int = System.identityHashCode(this)
+/** For list rows, of which a screen has many: the row the remote is on fills in softer than a button does. */
+@Composable
+fun SoftFocus(content: @Composable () -> Unit) {
+    if (!isTelevision()) return content()
+    CompositionLocalProvider(LocalIndication provides SoftFocusFrame, content = content)
 }
 
-private class FocusFrameNode(private val interactionSource: InteractionSource) : Modifier.Node(), DrawModifierNode {
+private data class FocusFrameFactory(val fill: Color) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = FocusFrameNode(interactionSource, fill)
+}
+
+private val FocusFrame = FocusFrameFactory(Palette.Focus)
+private val SoftFocusFrame = FocusFrameFactory(Palette.Focus.copy(alpha = 0.7f))
+
+private class FocusFrameNode(
+    private val interactionSource: InteractionSource,
+    private val fill: Color,
+) : Modifier.Node(), DrawModifierNode {
+    private val pressedFill = lerp(fill, Color.White, 0.1f)
     private val shown = Animatable(0f)
     private var pressed = false
 
@@ -336,9 +346,10 @@ private class FocusFrameNode(private val interactionSource: InteractionSource) :
 
     override fun ContentDrawScope.draw() {
         val alpha = shown.value
-        if (alpha > 0f) drawRect((if (pressed) FOCUS_PRESSED else Palette.Focus).copy(alpha = alpha))
+        if (alpha > 0f) {
+            val color = if (pressed) pressedFill else fill
+            drawRect(color.copy(alpha = color.alpha * alpha))
+        }
         drawContent()
     }
 }
-
-private val FOCUS_PRESSED = lerp(Palette.Focus, Color.White, 0.1f)

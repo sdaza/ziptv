@@ -210,7 +210,7 @@ private val labelSpaces = Regex("""\s+""")
 
 @Composable
 fun ThinProgress(fraction: Float, modifier: Modifier = Modifier) {
-    val height = if (isTelevision()) 3.dp else 2.dp
+    val height = 2.dp
     Box(
         modifier
             .height(height)
@@ -863,7 +863,7 @@ fun LazyItemScope.dragAnimation(order: DragOrder<*>): Modifier =
     if (order.dragged != null) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier
 
 /** A list row's shape, which its focus fills; rows sit inset from the list's edges. */
-val RowShape = RoundedCornerShape(10.dp)
+val RowShape = RoundedCornerShape(14.dp)
 
 /**
  * The bar on the leading edge of the row that's on, such as the playing channel. It goes after the row's clickable, or

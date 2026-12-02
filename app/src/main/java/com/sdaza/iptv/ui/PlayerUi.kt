@@ -568,16 +568,16 @@ fun LivePlayPause(vm: MainViewModel, tint: Color, modifier: Modifier = Modifier)
 }
 
 /**
- * What the player is up to, over its video: the [error] it stopped at; or the channel it's [tuningTo] named over the
- * last one's picture, dimmed; or a spinner, once [buffering] lasts long enough to need one. Which try at [reconnecting]
- * it is goes under either.
+ * What the player is up to, over its video: the [error] it stopped at; or, while [tuning] to a channel, a small spinner
+ * over the last one's picture, dimmed; or a spinner, once [buffering] lasts long enough to need one. Which try at
+ * [reconnecting] it is goes beside either.
  */
 @Composable
 fun BoxScope.PlayerStatus(
     buffering: Boolean,
     error: String?,
     onRetry: () -> Unit,
-    tuningTo: String? = null,
+    tuning: Boolean = false,
     reconnecting: String? = null,
 ) {
     val spinner = spinnerShown(buffering)
@@ -598,23 +598,21 @@ fun BoxScope.PlayerStatus(
             )
             TextButton(onClick = onRetry) { Text("Retry") }
         }
-        tuningTo != null -> Column(
+        tuning -> Box(
             Modifier
                 .matchParentSize()
-                .background(Color.Black.copy(alpha = 0.6f))
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+                .background(Color.Black.copy(alpha = 0.45f)),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                tuningTo,
-                style = MaterialTheme.typography.titleLarge,
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Waiting(spinner, reconnecting, Modifier.padding(top = 16.dp))
+            if (reconnecting != null) {
+                Waiting(spinner, reconnecting)
+            } else {
+                CircularProgressIndicator(
+                    Modifier.size(22.dp),
+                    color = Color.White.copy(alpha = 0.8f),
+                    strokeWidth = 2.dp,
+                )
+            }
         }
         reconnecting != null -> Waiting(spinner, reconnecting, Modifier.align(Alignment.Center))
         spinner -> CircularProgressIndicator(
@@ -834,7 +832,7 @@ fun FullscreenPlayer(vm: MainViewModel) {
             vm.tv.buffering,
             vm.tv.error,
             onRetry = vm::retryPlayback,
-            tuningTo = vm.tuningTo?.name,
+            tuning = vm.tuningTo != null,
             reconnecting = vm.tv.reconnecting,
         )
         AnimatedVisibility(

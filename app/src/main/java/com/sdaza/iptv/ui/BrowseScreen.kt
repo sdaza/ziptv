@@ -2,9 +2,13 @@ package com.sdaza.iptv.ui
 
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,6 +94,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -127,7 +132,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.sdaza.iptv.data.Channel
 import com.sdaza.iptv.data.ChannelSort
 import com.sdaza.iptv.data.GroupSel
@@ -382,7 +389,7 @@ private fun RowScope.WideContent(
             // On TV the list's header has the clock too, and the group's name needs the room.
             .weight(if (tv) 0.7f else 0.85f)
             .fillMaxHeight()
-            .padding(12.dp),
+            .padding(start = if (tv) 20.dp else 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
     ) {
         if (vm.current != null) {
             PreviewPlayer(
@@ -753,19 +760,21 @@ private fun GroupPanel(
 }
 
 @Composable
-private fun GroupRow(item: GroupItem, selected: Boolean, dragging: Boolean, press: Modifier) {
+private fun GroupRow(item: GroupItem, selected: Boolean, dragging: Boolean, press: Modifier) = SoftFocus {
     var focused by remember { mutableStateOf(false) }
     val quiet = if (focused) Palette.TextFocused else Palette.TextMuted
+    val tv = isTelevision()
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 1.dp)
+            // As wide as the sections above, or Right from a row would find one of them before the channel list.
+            .padding(horizontal = 8.dp, vertical = if (tv) 2.dp else 1.dp)
             .dragBackground(dragging, if (selected) Palette.Selected else Color.Transparent, RowShape)
             .clip(RowShape)
             .onFocusChanged { focused = it.hasFocus }
             .then(press)
             .then(if (selected) Modifier.selectedMark() else Modifier)
-            .padding(start = 8.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
+            .padding(start = if (tv) 12.dp else 8.dp, end = if (tv) 16.dp else 12.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val icon = when (item.selection) {
@@ -1088,7 +1097,7 @@ private fun RowScope.SearchField(vm: MainViewModel) {
     LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ChannelList(
     vm: MainViewModel,
@@ -1160,63 +1169,75 @@ private fun ChannelList(
             onDispose { entry.target = { null } }
         }
     }
+    val platformScroll = LocalBringIntoViewSpec.current
+    val rowScroll = remember(platformScroll, listState, tv) {
+        if (tv) WholeChannelRows(platformScroll, listState) else platformScroll
+    }
     val list: @Composable (Modifier) -> Unit = { listModifier ->
-        LazyColumn(
-            listModifier.onPreviewKeyEvent { drag.dragged == null && jumps.onKey(it) },
-            state = listState,
-            contentPadding = contentPadding,
-        ) {
-            itemsIndexed(drag.items, key = { _, channel -> channel.index }) { index, channel ->
-                val picked = drag.dragged
-                ReorderableItem(
-                    reorder,
-                    key = channel.index,
-                    enabled = picked == null || !withinGroups || picked.group == channel.group,
-                    animateItemModifier = dragAnimation(drag),
-                ) { dragging ->
-                    var menuOpen by remember { mutableStateOf(false) }
-                    val drop = { order: List<Channel> -> vm.dropChannel(channel, order) }
-                    ChannelRow(
-                        channel = channel,
-                        guideLogo = vm.guideLogo(channel),
-                        playing = vm.isPlaying(channel),
-                        favorite = vm.isFavorite(channel),
-                        now = vm.nowFor(channel),
-                        clock = vm.clock,
-                        dragging = dragging || drag.movingByKeys(channel),
-                        press = drag
-                            .keyDragOf(
-                                channel,
-                                index,
-                                listState,
-                                canPass = { !withinGroups || it.group == channel.group },
-                                onDrop = drop,
-                            )
-                            .then(jumps.item(index))
-                            .then(if (channel.index == startChannel) Modifier.focusRequester(startFocus) else Modifier)
-                            .focusProperties { if (preview != null) right = preview.video }
-                            .then(
-                                dragOrPress(
-                                    order = drag,
-                                    item = channel,
-                                    draggable = draggable,
-                                    onClick = { vm.onChannelClick(channel, channels) },
-                                    onLongPress = { menuOpen = true },
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rowScroll) {
+            LazyColumn(
+                listModifier.onPreviewKeyEvent { drag.dragged == null && jumps.onKey(it) },
+                state = listState,
+                contentPadding = contentPadding,
+            ) {
+                itemsIndexed(drag.items, key = { _, channel -> channel.index }) { index, channel ->
+                    val picked = drag.dragged
+                    ReorderableItem(
+                        reorder,
+                        key = channel.index,
+                        enabled = picked == null || !withinGroups || picked.group == channel.group,
+                        animateItemModifier = dragAnimation(drag),
+                    ) { dragging ->
+                        var menuOpen by remember { mutableStateOf(false) }
+                        val drop = { order: List<Channel> -> vm.dropChannel(channel, order) }
+                        ChannelRow(
+                            channel = channel,
+                            guideLogo = vm.guideLogo(channel),
+                            playing = vm.isPlaying(channel),
+                            favorite = vm.isFavorite(channel),
+                            now = vm.nowFor(channel),
+                            clock = vm.clock,
+                            dragging = dragging || drag.movingByKeys(channel),
+                            press = drag
+                                .keyDragOf(
+                                    channel,
+                                    index,
+                                    listState,
+                                    canPass = { !withinGroups || it.group == channel.group },
                                     onDrop = drop,
+                                )
+                                .then(jumps.item(index))
+                                .then(
+                                    if (channel.index == startChannel) {
+                                        Modifier.focusRequester(startFocus)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .focusProperties { if (preview != null) right = preview.video }
+                                .then(
+                                    dragOrPress(
+                                        order = drag,
+                                        item = channel,
+                                        draggable = draggable,
+                                        onClick = { vm.onChannelClick(channel, channels) },
+                                        onLongPress = { menuOpen = true },
+                                        onDrop = drop,
+                                    ),
                                 ),
-                            ),
-                    )
-                    ChannelMenu(
-                        vm,
-                        channel,
-                        menuOpen,
-                        onDismiss = { menuOpen = false },
-                        onReorder = onReorder,
-                        onPickUp = {
-                            drag.pickUp(channel, byKeys = true)
-                            vm.showMessage(moveHint())
-                        },
-                    )
+                        )
+                        ChannelMenu(
+                            vm,
+                            channel,
+                            menuOpen,
+                            onDismiss = { menuOpen = false },
+                            onReorder = onReorder,
+                            onPickUp = {
+                                drag.pickUp(channel, byKeys = true)
+                                vm.showMessage(moveHint())
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -1244,6 +1265,27 @@ private fun ChannelList(
         },
     ) {
         list(Modifier.fillMaxSize())
+    }
+}
+
+/**
+ * On TV a list scrolls to keep the focused row 30% of the way down, which would leave a row cut off under the list's
+ * header: this scrolls the way [platform] does, but to the nearest edge between two rows, keeping the focused one in
+ * view. Rows differ in height, so the edges come from what [state] has laid out.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private class WholeChannelRows(private val platform: BringIntoViewSpec, private val state: LazyListState) :
+    BringIntoViewSpec {
+    override val scrollAnimationSpec: AnimationSpec<Float> get() = platform.scrollAnimationSpec
+
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val distance = platform.calculateScrollDistance(offset, size, containerSize)
+        val row = state.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.offset <= distance && it.offset + it.size > distance }
+            ?: return distance
+        val edge = if (distance - row.offset < row.size / 2f) row.offset else row.offset + row.size
+        val lowest = offset + size - containerSize
+        return if (lowest > offset) distance else edge.toFloat().coerceIn(lowest, offset)
     }
 }
 
@@ -1455,18 +1497,19 @@ private fun ChannelRow(
     clock: Long,
     dragging: Boolean,
     press: Modifier,
-) {
+) = SoftFocus {
     var focused by remember { mutableStateOf(false) }
+    val tv = isTelevision()
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = if (tv) 12.dp else 8.dp, vertical = if (tv) 3.dp else 0.dp)
             .dragBackground(dragging, if (playing) Palette.Selected else Color.Transparent, RowShape)
             .clip(RowShape)
             .onFocusChanged { focused = it.hasFocus }
             .then(press)
             .then(if (playing) Modifier.selectedMark() else Modifier)
-            .padding(end = 8.dp, top = 8.dp, bottom = 8.dp),
+            .padding(end = if (tv) 16.dp else 8.dp, top = if (tv) 14.dp else 8.dp, bottom = if (tv) 14.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1479,24 +1522,28 @@ private fun ChannelRow(
             },
             textAlign = TextAlign.End,
             maxLines = 1,
-            modifier = Modifier.width(36.dp),
+            modifier = Modifier.width(if (tv) 44.dp else 36.dp),
         )
-        Spacer(Modifier.width(12.dp))
-        ChannelLogo(channel, guideLogo, Modifier.size(width = if (isTelevision()) 64.dp else 56.dp, height = 40.dp))
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(if (tv) 16.dp else 12.dp))
+        ChannelLogo(
+            channel,
+            guideLogo,
+            Modifier.size(width = if (tv) 72.dp else 56.dp, height = if (tv) 44.dp else 40.dp),
+        )
+        Spacer(Modifier.width(if (tv) 18.dp else 12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     channel.name,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = if (playing) Palette.TextPrimary else Palette.TextPrimary.copy(alpha = 0.92f),
+                    fontWeight = if (tv) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (playing || focused) Palette.TextPrimary else Palette.TextPrimary.copy(alpha = 0.92f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (favorite) {
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
                     Icon(
                         Icons.Filled.Star,
                         contentDescription = "Favorite",
@@ -1506,6 +1553,7 @@ private fun ChannelRow(
                 }
             }
             if (now != null) {
+                Spacer(Modifier.height(if (tv) 4.dp else 0.dp))
                 Text(
                     now.title,
                     style = MaterialTheme.typography.bodySmall,
@@ -1513,11 +1561,11 @@ private fun ChannelRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(5.dp))
-                ThinProgress(now.progress(clock), Modifier.fillMaxWidth(0.6f))
+                Spacer(Modifier.height(if (tv) 8.dp else 5.dp))
+                ThinProgress(now.progress(clock), Modifier.fillMaxWidth(if (tv) 0.45f else 0.6f))
             }
         }
-        if (dragging && isTelevision()) {
+        if (dragging && tv) {
             Spacer(Modifier.width(8.dp))
             MovingMark()
         }
@@ -1614,7 +1662,7 @@ internal fun PreviewPlayer(
             vm.tv.buffering,
             vm.tv.error,
             onRetry = vm::retryPlayback,
-            tuningTo = vm.tuningTo?.name,
+            tuning = vm.tuningTo != null,
             reconnecting = vm.tv.reconnecting,
         )
     }
@@ -1628,12 +1676,13 @@ internal fun ProgrammeInfo(vm: MainViewModel, modifier: Modifier) {
     val now = vm.currentGuide.firstOrNull { it.start <= clock && it.stop > clock }
     val next = vm.currentGuide.firstOrNull { it.start >= (now?.stop ?: clock) }
     val favorite = vm.isFavorite(channel)
+    val tv = isTelevision()
 
     Column(
         modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(top = 12.dp),
+            .padding(top = if (tv) 20.dp else 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -1641,7 +1690,7 @@ internal fun ProgrammeInfo(vm: MainViewModel, modifier: Modifier) {
                 style = MaterialTheme.typography.titleSmall,
                 color = Palette.Accent,
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(if (tv) 12.dp else 8.dp))
             Text(
                 channel.name,
                 style = MaterialTheme.typography.titleMedium,
@@ -1658,8 +1707,9 @@ internal fun ProgrammeInfo(vm: MainViewModel, modifier: Modifier) {
             }
         }
         if (now != null) {
+            Spacer(Modifier.height(if (tv) 10.dp else 0.dp))
             Text(now.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(if (tv) 6.dp else 2.dp))
             Text(
                 "${time(now.start)} – ${time(now.stop)}",
                 style = MaterialTheme.typography.labelSmall,
@@ -1669,14 +1719,15 @@ internal fun ProgrammeInfo(vm: MainViewModel, modifier: Modifier) {
                 now.progress(clock),
                 Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = if (tv) 12.dp else 8.dp),
             )
             now.description?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.bodySmall,
                     color = Palette.TextSecondary,
-                    maxLines = 5,
+                    lineHeight = if (tv) 22.sp else TextUnit.Unspecified,
+                    maxLines = if (tv) 4 else 5,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1684,12 +1735,13 @@ internal fun ProgrammeInfo(vm: MainViewModel, modifier: Modifier) {
             Text(channel.group, style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
         }
         if (next != null) {
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(if (tv) 24.dp else 14.dp))
             Text(
                 "NEXT · ${time(next.start)}",
                 style = sectionLabelStyle(),
                 color = Palette.TextMuted,
             )
+            Spacer(Modifier.height(if (tv) 4.dp else 0.dp))
             Text(
                 next.title,
                 style = MaterialTheme.typography.bodyMedium,

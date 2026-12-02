@@ -41,7 +41,8 @@ The screenshots use the test server in `.devtest/`, so the channels, posters and
 - **Playback** with audio and subtitle tracks, zoom, a sleep timer, picture-in-picture, background audio with media
   controls, and Chromecast.
 - **Home theater** options: match the TV's refresh rate to the video, and send Dolby and DTS sound to an AV receiver
-  or soundbar. Sound the device can't decode is decoded with FFmpeg.
+  or soundbar. Sound the device can't decode is decoded with FFmpeg. HDR channels switch the TV into HDR in full
+  screen only, so browsing past one doesn't make the TV go dark for a moment.
 - **Backup** of favorites, channel order, groups and viewing progress (and, if you choose, the login) to a file you
   can restore on another device.
 

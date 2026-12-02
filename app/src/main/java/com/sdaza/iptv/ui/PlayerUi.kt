@@ -1,10 +1,12 @@
 package com.sdaza.iptv.ui
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.hardware.display.DisplayManager
 import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -85,6 +87,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -127,6 +130,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.framework.CastButtonFactory
+import com.sdaza.iptv.R
 import com.sdaza.iptv.data.Channel
 import com.sdaza.iptv.player.TvPlayer
 import com.sdaza.iptv.player.rateLabel
@@ -134,12 +138,17 @@ import com.sdaza.iptv.ui.theme.Palette
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 
+/**
+ * The player's picture. Without [hdr] it's drawn into the app's own window rather than on a layer of its own: HDR video
+ * looks paler there, but doesn't switch a TV into HDR, which blanks the TV for a moment each time it switches in or out.
+ */
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoSurface(
     tv: TvPlayer,
     modifier: Modifier = Modifier,
     resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT,
+    hdr: Boolean = true,
 ) {
     tv.castDevice?.let { device ->
         Column(
@@ -155,28 +164,30 @@ fun VideoSurface(
     }
     val player = tv.player
     Box(modifier) {
-        AndroidView(
-            factory = { context ->
-                PlayerView(context).apply {
-                    useController = false
-                    // The remote's keys belong to the player's own controls.
-                    isFocusable = false
-                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                    setShutterBackgroundColor(android.graphics.Color.BLACK)
-                    setBackgroundColor(android.graphics.Color.BLACK)
-                    // The last channel's picture stays up while the next one opens; see PlayerStatus.
-                    setKeepContentOnPlayerReset(true)
-                    keepScreenOn = true
-                    this.player = player
-                }
-            },
-            update = { view ->
-                view.player = player
-                view.resizeMode = resizeMode
-            },
-            onRelease = { view -> view.player = null },
-            modifier = Modifier.fillMaxSize(),
-        )
+        key(hdr) {
+            AndroidView(
+                factory = { context ->
+                    playerView(context, hdr).apply {
+                        useController = false
+                        // The remote's keys belong to the player's own controls.
+                        isFocusable = false
+                        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                        setShutterBackgroundColor(android.graphics.Color.BLACK)
+                        setBackgroundColor(android.graphics.Color.BLACK)
+                        // The last channel's picture stays up while the next one opens; see PlayerStatus.
+                        setKeepContentOnPlayerReset(true)
+                        keepScreenOn = true
+                        this.player = player
+                    }
+                },
+                update = { view ->
+                    view.player = player
+                    view.resizeMode = resizeMode
+                },
+                onRelease = { view -> view.player = null },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         if (!tv.hasPicture) {
             Box(
                 Modifier
@@ -186,6 +197,10 @@ fun VideoSurface(
         }
     }
 }
+
+@SuppressLint("InflateParams")
+private fun playerView(context: Context, hdr: Boolean): PlayerView =
+    if (hdr) PlayerView(context) else LayoutInflater.from(context).inflate(R.layout.texture_player_view, null) as PlayerView
 
 /** Plays on a Chromecast instead, when one is around. Not on a TV, which is what gets cast to. */
 @Composable

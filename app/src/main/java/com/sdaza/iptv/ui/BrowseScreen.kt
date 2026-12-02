@@ -1471,7 +1471,8 @@ internal fun PreviewPlayer(vm: MainViewModel, modifier: Modifier, focus: Preview
     val buttons = remember { FocusRequester() }
     var videoFocused by remember { mutableStateOf(false) }
     Box(modifier.background(Color.Black)) {
-        VideoSurface(vm.tv, Modifier.fillMaxSize())
+        // Browsing past an HDR channel shouldn't blank a TV going into HDR and out again: only full screen goes in.
+        VideoSurface(vm.tv, Modifier.fillMaxSize(), hdr = !isTelevision())
         Box(
             Modifier
                 .fillMaxSize()

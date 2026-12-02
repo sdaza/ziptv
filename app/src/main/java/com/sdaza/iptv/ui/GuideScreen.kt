@@ -122,8 +122,11 @@ private const val HALF_HOUR_MS = HOUR_MS / 2
 /** A programme tapped in the guide, shown in its details sheet. */
 private class GuidePick(val channel: Channel, val programme: Programme)
 
-/** Where the remote is in the guide: on a programme, or on a channel with what's on it now, if anything. */
-private class GuideFocus(val channel: Channel, val programme: Programme?)
+/**
+ * Where the remote is in the guide: on a programme, or [onName] on a channel's name with what's on it now, if
+ * anything.
+ */
+private class GuideFocus(val channel: Channel, val programme: Programme?, val onName: Boolean)
 
 /** The guide's time axis: [offset] is how far, in pixels, the left edge of the programmes is from [from]. */
 @Stable
@@ -466,6 +469,7 @@ private fun GuideGrid(
     val tv = isTelevision()
     val platformScroll = LocalBringIntoViewSpec.current
     val rowScroll = remember(platformScroll, rowPx, tv) { if (tv) WholeRows(platformScroll, rowPx) else platformScroll }
+    val timeScroll = remember(platformScroll) { StillOnNames(platformScroll) }
     var shownSelection by remember { mutableStateOf(vm.activeSelection) }
     LaunchedEffect(vm.activeSelection) {
         if (vm.activeSelection != shownSelection) {
@@ -485,7 +489,12 @@ private fun GuideGrid(
         Modifier
             .fillMaxSize()
             .onFocusChanged { if (!it.hasFocus) onFocus(null) }
-            .scrollable(timeline.scrollState, Orientation.Horizontal)
+            .scrollable(
+                timeline.scrollState,
+                Orientation.Horizontal,
+                overscrollEffect = null,
+                bringIntoViewSpec = timeScroll,
+            )
             .drawWithContent {
                 drawContent()
                 val x = channelPx + timeline.x(clock) - timeline.offset
@@ -538,7 +547,10 @@ private fun GuideGrid(
                         rowHeight,
                         startFocus = startFocus.takeIf { channel.index == startChannel },
                         onStartShown = { startShown = true },
-                        onFocus = onFocus,
+                        onFocus = {
+                            timeScroll.onName = it.onName
+                            onFocus(it)
+                        },
                         onChannel = onChannel,
                         onPick = onPick,
                     )
@@ -546,6 +558,20 @@ private fun GuideGrid(
             }
         }
     }
+}
+
+/**
+ * Turns the timeline the way [platform] does to bring a focused programme into view, but not for a channel's name: on
+ * TV that would move it a third of the way in, and the names don't move with the timeline, so it would keep turning.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private class StillOnNames(private val platform: BringIntoViewSpec) : BringIntoViewSpec {
+    var onName = false
+
+    override val scrollAnimationSpec: AnimationSpec<Float> get() = platform.scrollAnimationSpec
+
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        if (onName) 0f else platform.calculateScrollDistance(offset, size, containerSize)
 }
 
 /**
@@ -579,13 +605,16 @@ private fun GuideRow(
     onPick: (GuidePick) -> Unit,
 ) {
     val programmes by produceState(vm.cachedProgrammes(channel), channel.index, vm.guideVersion) {
-        value = vm.programmesFor(channel)
+        if (vm.guideLinked) value = vm.programmesFor(channel)
     }
     val playing = vm.isPlaying(channel)
     val now = programmes?.firstOrNull { it.start <= clock && it.stop > clock }
     // Where nothing's known to be on now, the remote starts on the channel.
     val onNow = programmes?.let { now != null }
     if (startFocus != null && onNow != null) LaunchedEffect(Unit) { onStartShown() }
+    var nameFocused by remember { mutableStateOf(false) }
+    // What's on now can come in, or change, while the remote stays on the name.
+    if (nameFocused) LaunchedEffect(now) { onFocus(GuideFocus(channel, now, onName = true)) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -596,7 +625,10 @@ private fun GuideRow(
             guideLogo = vm.guideLogo(channel),
             playing = playing,
             onClick = { onChannel(channel) },
-            onFocused = { onFocus(GuideFocus(channel, now)) },
+            onFocusChanged = { focused ->
+                nameFocused = focused
+                if (focused) onFocus(GuideFocus(channel, now, onName = true))
+            },
             modifier = Modifier
                 .width(channelWidth)
                 .fillMaxHeight()
@@ -610,7 +642,7 @@ private fun GuideRow(
             nowFocus = startFocus?.takeIf { onNow == true },
             canCatchUp = { vm.canCatchUp(channel, it) },
             onClick = { onPick(GuidePick(channel, it)) },
-            onFocused = { onFocus(GuideFocus(channel, it)) },
+            onFocused = { onFocus(GuideFocus(channel, it, onName = false)) },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight(),
@@ -624,7 +656,7 @@ private fun ChannelCell(
     guideLogo: String?,
     playing: Boolean,
     onClick: () -> Unit,
-    onFocused: () -> Unit,
+    onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -636,7 +668,7 @@ private fun ChannelCell(
             .clip(CellShape)
             .onFocusChanged {
                 focused = it.hasFocus
-                if (it.hasFocus) onFocused()
+                onFocusChanged(it.hasFocus)
             }
             .clickable(onClick = onClick)
             .then(if (playing) Modifier.selectedMark() else Modifier)

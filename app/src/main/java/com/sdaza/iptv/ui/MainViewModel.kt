@@ -302,6 +302,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Goes up whenever the guide's programmes or their links to channels change, so the TV guide reloads. */
     var guideVersion by mutableIntStateOf(0)
         private set
+    /** Whether it's known which channels the guide has: until then, one without programmes may yet have some. */
+    var guideLinked by mutableStateOf(false)
+        private set
     private val programmeCache = LruCache<String, List<Programme>>(PROGRAMME_CACHE_SIZE)
 
     var vodCategories by mutableStateOf<Map<Section, List<Category>>>(emptyMap())
@@ -882,6 +885,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val (keys, icons) = withContext(Dispatchers.IO) { guide.channelKeys(p) to guide.icons() }
             guideKeys = keys
             guideIcons = icons
+            guideLinked = true
             programmeCache.evictAll()
             guideVersion++
             refreshNowPlaying()
@@ -949,6 +953,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         guideKeys = keys
         guideIcons = icons
+        guideLinked = true
         guideVersion++
         refreshNowPlaying()
         loadCurrentGuide()
@@ -1927,6 +1932,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             playlist = null
             guideKeys = emptyMap()
             guideIcons = emptyMap()
+            guideLinked = false
             nowPlaying = emptyMap()
             resetVod()
             backStack.clear()

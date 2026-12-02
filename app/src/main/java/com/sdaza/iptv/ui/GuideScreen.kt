@@ -105,12 +105,15 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
 private val HOUR_WIDTH = 150.dp
 private val ROW_HEIGHT = 60.dp
 private val PREVIEW_HEIGHT = 132.dp
+private val HOME_PREVIEW_HEIGHT = 176.dp
+private val HOME_ROW_HEIGHT = 56.dp
 private val RULER_HEIGHT = 32.dp
 private val CellShape = RoundedCornerShape(6.dp)
 private const val HOUR_MS = 3_600_000L
@@ -118,6 +121,9 @@ private const val HALF_HOUR_MS = HOUR_MS / 2
 
 /** A programme tapped in the guide, shown in its details sheet. */
 private class GuidePick(val channel: Channel, val programme: Programme)
+
+/** Where the remote is in the guide: on a programme, or on a channel with what's on it now, if anything. */
+private class GuideFocus(val channel: Channel, val programme: Programme?)
 
 /** The guide's time axis: [offset] is how far, in pixels, the left edge of the programmes is from [from]. */
 @Stable
@@ -169,19 +175,7 @@ fun GuideScreen(vm: MainViewModel) {
     val roomForPreview = configuration.screenHeightDp >= 600
     val zone = ZoneId.systemDefault()
     val today = remember(vm.clock / HOUR_MS) { LocalDate.now() }
-    val daysBack = vm.guideDaysBack
-    val pxPerMs = with(LocalDensity.current) { HOUR_WIDTH.toPx() } / HOUR_MS
-    val timeline = remember(today, daysBack, pxPerMs) {
-        GuideTimeline(
-            from = today.minusDays(daysBack.toLong()).atStartOfDay(zone).toInstant().toEpochMilli(),
-            to = today.plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli(),
-            pxPerMs = pxPerMs,
-            start = vm.guideTime ?: (System.currentTimeMillis() - HALF_HOUR_MS),
-        )
-    }
-    DisposableEffect(timeline) {
-        onDispose { vm.guideTime = timeline.leftTime }
-    }
+    val timeline = rememberGuideTimeline(vm, today, zone, resume = true)
     var pick by remember { mutableStateOf<GuidePick?>(null) }
 
     if (vm.fullscreen && vm.current != null) {
@@ -232,6 +226,166 @@ fun GuideScreen(vm: MainViewModel) {
     }
     pick?.let { ProgrammeSheet(vm, it, onDismiss = { pick = null }) }
 }
+
+/**
+ * The guide's time axis, from as many days back as there's catch-up to the end of tomorrow. With [resume] it starts
+ * where it was last left, or else half an hour ago.
+ */
+@Composable
+private fun rememberGuideTimeline(vm: MainViewModel, today: LocalDate, zone: ZoneId, resume: Boolean): GuideTimeline {
+    val daysBack = vm.guideDaysBack
+    val pxPerMs = with(LocalDensity.current) { HOUR_WIDTH.toPx() } / HOUR_MS
+    val timeline = remember(today, daysBack, pxPerMs) {
+        GuideTimeline(
+            from = today.minusDays(daysBack.toLong()).atStartOfDay(zone).toInstant().toEpochMilli(),
+            to = today.plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli(),
+            pxPerMs = pxPerMs,
+            start = vm.guideTime.takeIf { resume } ?: (System.currentTimeMillis() - HALF_HOUR_MS),
+        )
+    }
+    if (resume) {
+        DisposableEffect(timeline) {
+            onDispose { vm.guideTime = timeline.leftTime }
+        }
+    }
+    return timeline
+}
+
+/**
+ * On TV, the live channels as a guide under the channel that's on: its picture, with the list's header beside it and
+ * what the remote is on in the guide, or else what's on the channel playing.
+ */
+@Composable
+internal fun GuideHome(vm: MainViewModel, modifier: Modifier) {
+    val zone = ZoneId.systemDefault()
+    val today = remember(vm.clock / HOUR_MS) { LocalDate.now() }
+    val timeline = rememberGuideTimeline(vm, today, zone, resume = false)
+    var pick by remember { mutableStateOf<GuidePick?>(null) }
+    var focus by remember { mutableStateOf<GuideFocus?>(null) }
+    // Back from full screen or another screen, the remote starts on the channel that's on.
+    LaunchedEffect(Unit) { vm.showPlayingInGuide() }
+    Column(modifier) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(HOME_PREVIEW_HEIGHT),
+        ) {
+            val picture = Modifier
+                .fillMaxHeight()
+                .aspectRatio(16f / 9f)
+            if (vm.current != null) PreviewPlayer(vm, picture) else NoPreview(picture)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                BrowseTopBar(vm, onMenu = null, clock = false)
+                FocusInfo(vm, focus, today, zone, Modifier.weight(1f).fadeBottom())
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.weight(1f)) {
+            GuideGrid(
+                vm = vm,
+                timeline = timeline,
+                channelWidth = 168.dp,
+                onChannel = { vm.onChannelClick(it, vm.listChannels) },
+                onPick = { pick = it },
+                rowHeight = HOME_ROW_HEIGHT,
+                corner = { Today(vm.clock, zone) },
+                onFocus = { focus = it },
+            )
+        }
+    }
+    pick?.let { ProgrammeSheet(vm, it, onDismiss = { pick = null }) }
+}
+
+/** What the remote is on in the guide or, while it's elsewhere, what's on the channel playing. */
+@Composable
+private fun FocusInfo(vm: MainViewModel, focus: GuideFocus?, today: LocalDate, zone: ZoneId, modifier: Modifier) {
+    val time = rememberTimeFormatter()
+    val clock = vm.clock
+    val channel = focus?.channel ?: vm.current ?: return
+    val p = if (focus != null) focus.programme else vm.currentGuide.firstOrNull { it.start <= clock && it.stop > clock }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clipToBounds()
+            .padding(top = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(channel.number.toString(), style = MaterialTheme.typography.labelMedium, color = Palette.Accent)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                channel.name,
+                style = MaterialTheme.typography.labelMedium,
+                color = Palette.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (p == null) {
+            Text(channel.group, style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+            return@Column
+        }
+        Text(
+            p.title,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (vm.canCatchUp(channel, p)) {
+                Icon(
+                    Icons.Filled.Replay,
+                    contentDescription = "Can be watched back",
+                    tint = Palette.TextMuted,
+                    modifier = Modifier.size(12.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+            }
+            val day = if (localDate(p.start, zone) == today) "" else "${dayName(p.start, today)} · "
+            Text(
+                "$day${time(p.start)} – ${time(p.stop)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Palette.TextMuted,
+            )
+            if (p.start <= clock && p.stop > clock) {
+                ThinProgress(
+                    p.progress(clock),
+                    Modifier
+                        .padding(horizontal = 8.dp)
+                        .width(64.dp),
+                )
+                Text(
+                    "${((p.stop - clock) / 60_000).coerceAtLeast(1)} min left",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextMuted,
+                )
+            }
+        }
+        p.description?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.TextSecondary,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Today(clock: Long, zone: ZoneId) {
+    val time = rememberTimeFormatter()
+    Text(
+        "${Instant.ofEpochMilli(clock).atZone(zone).format(TodayFormat)} · ${time(clock)}",
+        style = MaterialTheme.typography.labelMedium,
+        color = Palette.Accent,
+        maxLines = 1,
+        modifier = Modifier.padding(horizontal = 8.dp),
+    )
+}
+
+private val TodayFormat = DateTimeFormatter.ofPattern("EEE d MMM")
 
 @Composable
 private fun GuideTopBar(vm: MainViewModel, timeline: GuideTimeline, today: LocalDate, zone: ZoneId) {
@@ -299,13 +453,16 @@ private fun GuideGrid(
     channelWidth: Dp,
     onChannel: (Channel) -> Unit,
     onPick: (GuidePick) -> Unit,
+    rowHeight: Dp = ROW_HEIGHT,
+    corner: @Composable () -> Unit = {},
+    onFocus: (GuideFocus?) -> Unit = {},
 ) {
     val channels = vm.listChannels
     val listState = vm.guideListState
     val clock = vm.clock
     val channelPx = with(LocalDensity.current) { channelWidth.toPx() }
     val headerPx = with(LocalDensity.current) { (RULER_HEIGHT + DividerDefaults.Thickness).toPx() }
-    val rowPx = with(LocalDensity.current) { ROW_HEIGHT.toPx() }
+    val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
     val tv = isTelevision()
     val platformScroll = LocalBringIntoViewSpec.current
     val rowScroll = remember(platformScroll, rowPx, tv) { if (tv) WholeRows(platformScroll, rowPx) else platformScroll }
@@ -316,12 +473,18 @@ private fun GuideGrid(
             listState.scrollToItem(0)
         }
     }
-    // The remote starts on what's on now on the channel that's playing.
-    val nowFocus = rememberStartFocus()
+    // The remote starts on what's on now on the channel that's playing, or else on the first, once its programmes are
+    // in.
+    val startChannel = remember(channels) {
+        (channels.firstOrNull { vm.isPlaying(it) } ?: channels.firstOrNull())?.index
+    }
+    var startShown by remember { mutableStateOf(false) }
+    val startFocus = rememberStartFocus(ready = startShown)
 
     Column(
         Modifier
             .fillMaxSize()
+            .onFocusChanged { if (!it.hasFocus) onFocus(null) }
             .scrollable(timeline.scrollState, Orientation.Horizontal)
             .drawWithContent {
                 drawContent()
@@ -338,7 +501,14 @@ private fun GuideGrid(
                 .fillMaxWidth()
                 .height(RULER_HEIGHT),
         ) {
-            Spacer(Modifier.width(channelWidth))
+            Box(
+                Modifier
+                    .width(channelWidth)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                corner()
+            }
             TimeRuler(
                 timeline,
                 Modifier
@@ -359,7 +529,19 @@ private fun GuideGrid(
                 modifier = Modifier.weight(1f),
             ) {
                 items(channels, key = { it.index }) { channel ->
-                    GuideRow(vm, channel, timeline, clock, channelWidth, nowFocus, onChannel, onPick)
+                    GuideRow(
+                        vm,
+                        channel,
+                        timeline,
+                        clock,
+                        channelWidth,
+                        rowHeight,
+                        startFocus = startFocus.takeIf { channel.index == startChannel },
+                        onStartShown = { startShown = true },
+                        onFocus = onFocus,
+                        onChannel = onChannel,
+                        onPick = onPick,
+                    )
                 }
             }
         }
@@ -389,7 +571,10 @@ private fun GuideRow(
     timeline: GuideTimeline,
     clock: Long,
     channelWidth: Dp,
-    nowFocus: FocusRequester,
+    rowHeight: Dp,
+    startFocus: FocusRequester?,
+    onStartShown: () -> Unit,
+    onFocus: (GuideFocus) -> Unit,
     onChannel: (Channel) -> Unit,
     onPick: (GuidePick) -> Unit,
 ) {
@@ -397,28 +582,35 @@ private fun GuideRow(
         value = vm.programmesFor(channel)
     }
     val playing = vm.isPlaying(channel)
+    val now = programmes?.firstOrNull { it.start <= clock && it.stop > clock }
+    // Where nothing's known to be on now, the remote starts on the channel.
+    val onNow = programmes?.let { now != null }
+    if (startFocus != null && onNow != null) LaunchedEffect(Unit) { onStartShown() }
     Row(
         Modifier
             .fillMaxWidth()
-            .height(ROW_HEIGHT),
+            .height(rowHeight),
     ) {
         ChannelCell(
             channel,
             guideLogo = vm.guideLogo(channel),
             playing = playing,
             onClick = { onChannel(channel) },
+            onFocused = { onFocus(GuideFocus(channel, now)) },
             modifier = Modifier
                 .width(channelWidth)
                 .fillMaxHeight()
-                .padding(end = 1.dp, bottom = 1.dp),
+                .padding(end = 1.dp, bottom = 1.dp)
+                .then(if (startFocus != null && onNow == false) Modifier.focusRequester(startFocus) else Modifier),
         )
         ProgrammeStrip(
             programmes = programmes,
             timeline = timeline,
             clock = clock,
-            nowFocus = nowFocus.takeIf { playing },
+            nowFocus = startFocus?.takeIf { onNow == true },
             canCatchUp = { vm.canCatchUp(channel, it) },
             onClick = { onPick(GuidePick(channel, it)) },
+            onFocused = { onFocus(GuideFocus(channel, it)) },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight(),
@@ -427,14 +619,25 @@ private fun GuideRow(
 }
 
 @Composable
-private fun ChannelCell(channel: Channel, guideLogo: String?, playing: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun ChannelCell(
+    channel: Channel,
+    guideLogo: String?,
+    playing: Boolean,
+    onClick: () -> Unit,
+    onFocused: () -> Unit,
+    modifier: Modifier,
+) {
     var focused by remember { mutableStateOf(false) }
     val quiet = if (focused) Palette.TextFocused else Palette.TextMuted
     Row(
         modifier
+            .pictureFocus(focused, CellShape, scale = 1f)
             .background(if (playing) Palette.Selected else Palette.Panel, CellShape)
             .clip(CellShape)
-            .onFocusChanged { focused = it.hasFocus }
+            .onFocusChanged {
+                focused = it.hasFocus
+                if (it.hasFocus) onFocused()
+            }
             .clickable(onClick = onClick)
             .then(if (playing) Modifier.selectedMark() else Modifier)
             .padding(horizontal = 8.dp),
@@ -482,6 +685,7 @@ private fun ProgrammeStrip(
     nowFocus: FocusRequester?,
     canCatchUp: (Programme) -> Boolean,
     onClick: (Programme) -> Unit,
+    onFocused: (Programme) -> Unit,
     modifier: Modifier,
 ) {
     val window = timeline.window
@@ -494,7 +698,15 @@ private fun ProgrammeStrip(
             shown.forEach { p ->
                 key(p.start) {
                     val focus = if (nowFocus != null && p.start <= clock && p.stop > clock) Modifier.focusRequester(nowFocus) else Modifier
-                    ProgrammeBlock(p, timeline, clock, canCatchUp(p), focus, onClick = { onClick(p) })
+                    ProgrammeBlock(
+                        p,
+                        timeline,
+                        clock,
+                        canCatchUp(p),
+                        focus,
+                        onClick = { onClick(p) },
+                        onFocused = { onFocused(p) },
+                    )
                 }
             }
             if (empty) NoGuideBlock()
@@ -525,6 +737,7 @@ private fun ProgrammeBlock(
     catchup: Boolean,
     focus: Modifier,
     onClick: () -> Unit,
+    onFocused: () -> Unit,
 ) {
     val time = rememberTimeFormatter()
     val past = p.stop <= clock
@@ -535,6 +748,8 @@ private fun ProgrammeBlock(
         Modifier
             .fillMaxSize()
             .padding(end = 1.dp, bottom = 1.dp)
+            // The focus's fill alone is near the shade of what's on now.
+            .pictureFocus(focused, CellShape, scale = 1f)
             .background(
                 when {
                     live -> Palette.SelectedChip
@@ -544,7 +759,10 @@ private fun ProgrammeBlock(
                 CellShape,
             )
             .clip(CellShape)
-            .onFocusChanged { focused = it.hasFocus }
+            .onFocusChanged {
+                focused = it.hasFocus
+                if (it.hasFocus) onFocused()
+            }
             .then(focus)
             .clickable(onClick = onClick),
     ) {

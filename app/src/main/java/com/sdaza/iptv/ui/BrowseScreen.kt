@@ -333,6 +333,16 @@ private fun RowScope.WideContent(vm: MainViewModel, start: StartFocus) {
         }
         return
     }
+    // Reordering drags rows of the list.
+    if (isTelevision() && !vm.reordering) {
+        GuideHome(
+            vm,
+            Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+        )
+        return
+    }
     val preview = remember { PreviewFocus() }.takeIf { isTelevision() && vm.current != null }
     Column(
         Modifier
@@ -358,19 +368,23 @@ private fun RowScope.WideContent(vm: MainViewModel, start: StartFocus) {
             )
             ProgrammeInfo(vm, Modifier.weight(1f))
         } else {
-            Box(
+            NoPreview(
                 Modifier
                     .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(Palette.Panel),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Outlined.LiveTv, contentDescription = null, tint = Palette.TextMuted)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Pick a channel", color = Palette.TextMuted, style = MaterialTheme.typography.bodySmall)
-                }
-            }
+                    .aspectRatio(16f / 9f),
+            )
+        }
+    }
+}
+
+/** Where the preview goes while nothing's playing. */
+@Composable
+internal fun NoPreview(modifier: Modifier) {
+    Box(modifier.background(Palette.Panel), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Outlined.LiveTv, contentDescription = null, tint = Palette.TextMuted)
+            Spacer(Modifier.height(8.dp))
+            Text("Pick a channel", color = Palette.TextMuted, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -842,7 +856,7 @@ private fun PanelAction(icon: ImageVector, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun BrowseTopBar(vm: MainViewModel, onMenu: (() -> Unit)?) {
+internal fun BrowseTopBar(vm: MainViewModel, onMenu: (() -> Unit)?, clock: Boolean = onMenu == null) {
     val searchButton = remember { FocusRequester() }
     val orderButton = remember { FocusRequester() }
     var started by remember { mutableStateOf<FocusRequester?>(null) }
@@ -897,7 +911,7 @@ private fun BrowseTopBar(vm: MainViewModel, onMenu: (() -> Unit)?) {
                         color = Palette.TextMuted,
                     )
                 }
-                if (onMenu == null) {
+                if (clock) {
                     val time = rememberTimeFormatter()
                     Text(
                         time(vm.clock),

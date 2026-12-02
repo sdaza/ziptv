@@ -609,9 +609,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openGuide() {
         if (section != Section.Live || playlist == null) return
         guideTime = null
+        showPlayingInGuide()
+        open(Screen.Guide)
+    }
+
+    /** Scrolls the guide to the channel that's on, two rows down from its top. */
+    fun showPlayingInGuide() {
         val playing = current?.let { listChannels.positionOf(it) } ?: -1
         guideListState.requestScrollToItem((playing - 2).coerceAtLeast(0))
-        open(Screen.Guide)
     }
 
     /** The live channel is on screen: in the channel list or the TV guide. */

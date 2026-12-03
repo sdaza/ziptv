@@ -1,7 +1,11 @@
 package com.sdaza.iptv.ui
 
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.IndicationNodeFactory
@@ -22,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -46,6 +51,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -277,6 +283,33 @@ fun rememberListJumps(state: LazyListState): ListJumps {
     val scope = rememberCoroutineScope()
     return remember(state) { ListJumps(state, scope) }
 }
+
+/**
+ * Starts the voice input the device comes with, which hands back what was said to [onSpoken]; null where it has none.
+ * It listens through its own app, so this one doesn't need the microphone.
+ */
+@Composable
+fun rememberSpeechInput(prompt: String, onSpoken: (String) -> Unit): (() -> Unit)? {
+    val context = LocalContext.current
+    val listen = remember(prompt) {
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+    }
+    val available = remember(listen) { listen.resolveActivity(context.packageManager) != null }
+    val spoken by rememberUpdatedState(onSpoken)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(spoken)
+    }
+    return if (available) ({ runCatching { launcher.launch(listen) } }) else null
+}
+
+/**
+ * A remote's microphone button: the Search key, or the assistant's where the system lets it through. Left to the
+ * system, it opens the assistant over the app instead of typing.
+ */
+val KeyEvent.isVoiceKey: Boolean
+    get() = key == Key.Search || key == Key.VoiceAssist || key == Key.Assist
 
 /** Takes the focus once the target is on screen, which can be a few frames after its list scrolls to it. */
 suspend fun FocusRequester.requestFocusWhenShown(): Boolean {

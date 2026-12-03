@@ -54,7 +54,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
@@ -257,6 +256,7 @@ private fun CompactBrowse(vm: MainViewModel, start: StartFocus) {
 private class MenuFocus {
     val top = FocusRequester()
     var inGroups by mutableStateOf(false)
+    var inSearch by mutableStateOf(false)
     var focusSelected: () -> Unit = {}
 }
 
@@ -303,7 +303,7 @@ private fun WideBrowse(vm: MainViewModel, start: StartFocus) {
                 .focusProperties {
                     // From the groups, the channel list beside them rather than whatever is level with the group.
                     exit = { direction ->
-                        val toList = direction == FocusDirection.Right && menuFocus.inGroups
+                        val toList = direction == FocusDirection.Right && (menuFocus.inGroups || menuFocus.inSearch)
                         (if (toList) channelsEntry.target() else null) ?: FocusRequester.Default
                     }
                 }
@@ -337,7 +337,7 @@ private fun WideBrowse(vm: MainViewModel, start: StartFocus) {
 /**
  * On TV, a remote's way between the channel list and the preview beside it: Right from any row goes to the [video], and
  * Left from the video back to that row. Left to their own search, the arrows find nearer things: from a low row the
- * favorite star under the video, from the video the search button over the list.
+ * favorite star under the video, from the video the buttons over the list.
  */
 internal class PreviewFocus {
     val video = FocusRequester()
@@ -359,7 +359,7 @@ private fun RowScope.WideContent(
                 .weight(1f)
                 .fillMaxHeight(),
         ) {
-            BrowseTopBar(vm, onMenu = null)
+            BrowseTopBar(vm, onMenu = null, search = false)
             PosterGrid(vm, start, Modifier.weight(1f), PaddingValues())
             if (vm.liveInPlayer) MiniPlayer(vm)
         }
@@ -389,7 +389,7 @@ private fun RowScope.WideContent(
             .weight(1f)
             .fillMaxHeight(),
     ) {
-        BrowseTopBar(vm, onMenu = null, onGuide = if (tv) ({ guideOpen = true }) else null)
+        BrowseTopBar(vm, onMenu = null, onGuide = if (tv) ({ guideOpen = true }) else null, search = false)
         ChannelList(vm, start, Modifier.weight(1f), preview = preview, entry = channelsEntry.takeIf { tv })
     }
     Column(
@@ -598,10 +598,10 @@ private fun LazyItemScope.ReorderableGroup(
     }
 }
 
-/** Icons of the viewer's channel lists and saved titles in the group menu. */
-private val GroupSel.extraIcon: ImageVector?
-    get() = when (this) {
-        is ChannelListSel -> Icons.AutoMirrored.Outlined.List
+/** Icons of the viewer's channel lists (the one each picked) and saved titles in the group menu. */
+private val GroupItem.extraIcon: ImageVector?
+    get() = when (selection) {
+        is ChannelListSel -> listIconVector(listIcon)
         NewChannelList -> Icons.Filled.Add
         is SavedSel -> Icons.Filled.Bookmark
         else -> null
@@ -617,7 +617,7 @@ private fun GroupChip(item: GroupItem, selected: Boolean, dragging: Boolean, pre
         icon = when (item.selection) {
             GroupSel.Favorites -> Icons.Filled.Star
             GroupSel.Recent, is GroupSel.Continue -> Icons.Outlined.History
-            else -> item.selection.extraIcon
+            else -> item.extraIcon
         },
     ) { color ->
         if (item.locked) Icon(Icons.Filled.Lock, contentDescription = "Blocked", tint = color, modifier = Modifier.size(12.dp))
@@ -681,6 +681,7 @@ private fun GroupPanel(
                 selectedFocus = menuFocus?.top,
             )
         }
+        SearchEntry(vm, docked = inlineActions, menuFocus = menuFocus, onDone = onDone)
         val items = vm.groupItems
         if (items.isEmpty() && vm.section != Section.Live && vm.vodLoading) {
             Box(
@@ -780,8 +781,71 @@ private fun GroupPanel(
     }
 }
 
+/** Search at the top of the group menu. Docked beside the list, the menu holds the search field too. */
 @Composable
-private fun GroupRow(item: GroupItem, selected: Boolean, dragging: Boolean, press: Modifier) = SoftFocus {
+private fun SearchEntry(vm: MainViewModel, docked: Boolean, menuFocus: MenuFocus?, onDone: () -> Unit) {
+    val row = remember { FocusRequester() }
+    var started by remember { mutableStateOf(false) }
+    if (docked && isTelevision()) {
+        // Leaving search, the remote goes back to this row.
+        LaunchedEffect(vm.searching) {
+            when {
+                vm.searching -> started = true
+                started -> {
+                    started = false
+                    row.requestFocusWhenShown()
+                }
+            }
+        }
+    }
+    val tracked = Modifier.onFocusChanged { menuFocus?.inSearch = it.hasFocus }
+    if (docked && vm.searching) {
+        Row(
+            tracked
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SearchField(vm)
+        }
+        return
+    }
+    MenuRow(
+        Icons.Filled.Search,
+        "Search",
+        selected = false,
+        dragging = false,
+        press = tracked
+            .focusRequester(row)
+            .clickable {
+                vm.openSearch()
+                onDone()
+            },
+    )
+}
+
+@Composable
+private fun GroupRow(item: GroupItem, selected: Boolean, dragging: Boolean, press: Modifier) {
+    val icon = when (item.selection) {
+        GroupSel.Favorites -> Icons.Filled.Star
+        GroupSel.All -> Icons.Outlined.Tv
+        GroupSel.Recent, is GroupSel.Continue -> Icons.Outlined.History
+        else -> item.extraIcon
+    }
+    MenuRow(icon, item.title, selected, dragging, press, locked = item.locked, count = item.count)
+}
+
+@Composable
+private fun MenuRow(
+    icon: ImageVector?,
+    title: String,
+    selected: Boolean,
+    dragging: Boolean,
+    press: Modifier,
+    locked: Boolean = false,
+    count: Int? = null,
+) = SoftFocus {
     var focused by remember { mutableStateOf(false) }
     val quiet = if (focused) Palette.TextFocused else Palette.TextMuted
     val tv = isTelevision()
@@ -798,12 +862,6 @@ private fun GroupRow(item: GroupItem, selected: Boolean, dragging: Boolean, pres
             .padding(start = if (tv) 12.dp else 8.dp, end = if (tv) 16.dp else 12.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val icon = when (item.selection) {
-            GroupSel.Favorites -> Icons.Filled.Star
-            GroupSel.All -> Icons.Outlined.Tv
-            GroupSel.Recent, is GroupSel.Continue -> Icons.Outlined.History
-            else -> item.selection.extraIcon
-        }
         Box(Modifier.width(28.dp)) {
             if (icon != null) {
                 Icon(
@@ -815,7 +873,7 @@ private fun GroupRow(item: GroupItem, selected: Boolean, dragging: Boolean, pres
             }
         }
         Text(
-            item.title,
+            title,
             style = MaterialTheme.typography.bodyMedium,
             color = when {
                 selected -> Palette.TextPrimary
@@ -829,7 +887,7 @@ private fun GroupRow(item: GroupItem, selected: Boolean, dragging: Boolean, pres
                 .weight(1f)
                 .padding(end = 8.dp),
         )
-        if (item.locked) {
+        if (locked) {
             Icon(
                 Icons.Filled.Lock,
                 contentDescription = "Blocked",
@@ -838,7 +896,7 @@ private fun GroupRow(item: GroupItem, selected: Boolean, dragging: Boolean, pres
             )
             Spacer(Modifier.width(6.dp))
         }
-        item.count?.let {
+        count?.let {
             Text(it.toString(), style = MaterialTheme.typography.labelSmall, color = quiet)
         }
         if (dragging && isTelevision()) {
@@ -861,6 +919,18 @@ private fun GroupMenu(
     val list = item.selection as? ChannelListSel
     if (list != null) {
         DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, modifier = Modifier.ignoreHeldPress()) {
+            val position = vm.channelLists.indexOfFirst { it.name == list.name }
+            val last = vm.channelLists.lastIndex
+            MoveMenuItems(position, last, horizontal = horizontal) { move ->
+                onDismiss()
+                beforeMove()
+                vm.moveChannelList(list.name, move)
+            }
+            HorizontalDivider(color = Palette.Divider)
+            MenuItem("Change icon…", listIconVector(item.listIcon)) {
+                onDismiss()
+                vm.requestListIcon(list.name)
+            }
             MenuItem("Delete list", Icons.Outlined.Delete) {
                 onDismiss()
                 vm.deleteChannelList(list.name)
@@ -921,7 +991,10 @@ private fun PanelAction(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
-/** [onGuide], when given, takes the guide button in place of opening the guide's own screen; [guideShown] marks it. */
+/**
+ * [onGuide], when given, takes the guide button in place of opening the guide's own screen; [guideShown] marks it.
+ * Without [search], search is left to the group menu beside the bar.
+ */
 @Composable
 internal fun BrowseTopBar(
     vm: MainViewModel,
@@ -929,6 +1002,7 @@ internal fun BrowseTopBar(
     clock: Boolean = onMenu == null,
     onGuide: (() -> Unit)? = null,
     guideShown: Boolean = false,
+    search: Boolean = true,
 ) {
     val searchButton = remember { FocusRequester() }
     val orderButton = remember { FocusRequester() }
@@ -937,7 +1011,7 @@ internal fun BrowseTopBar(
         // Leaving search or reordering, the remote goes back to the button that started it.
         LaunchedEffect(vm.searching, vm.reordering) {
             when {
-                vm.searching -> started = searchButton
+                vm.searching -> if (search) started = searchButton
                 vm.reordering -> started = orderButton
                 else -> started?.let {
                     started = null
@@ -955,7 +1029,7 @@ internal fun BrowseTopBar(
     ) {
         when {
             vm.reordering -> ReorderBar(vm)
-            vm.searching -> SearchField(vm)
+            vm.searching && search -> SearchField(vm)
             else -> {
                 if (onMenu != null) {
                     IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, contentDescription = "Groups") }
@@ -1003,8 +1077,10 @@ internal fun BrowseTopBar(
                         )
                     }
                 }
-                IconButton(onClick = vm::openSearch, modifier = Modifier.focusRequester(searchButton)) {
-                    Icon(Icons.Filled.Search, contentDescription = "Search")
+                if (search) {
+                    IconButton(onClick = vm::openSearch, modifier = Modifier.focusRequester(searchButton)) {
+                        Icon(Icons.Filled.Search, contentDescription = "Search")
+                    }
                 }
             }
         }
@@ -1094,20 +1170,21 @@ private fun RowScope.ReorderBar(vm: MainViewModel) {
 private fun RowScope.SearchField(vm: MainViewModel) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val hint = when (vm.section) {
+        Section.Live -> "Search channels"
+        Section.Movies -> "Search movies"
+        Section.Shows -> "Search shows"
+    }
+    val listen = rememberSpeechInput(hint) { said ->
+        vm.updateQuery(said.trim())
+        keyboard?.hide()
+    }
     IconButton(onClick = vm::closeSearch) {
         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close search")
     }
     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
         if (vm.query.isEmpty()) {
-            Text(
-                when (vm.section) {
-                    Section.Live -> "Search channels"
-                    Section.Movies -> "Search movies"
-                    Section.Shows -> "Search shows"
-                },
-                color = Palette.TextMuted,
-                style = MaterialTheme.typography.bodyLarge,
-            )
+            Text(hint, color = Palette.TextMuted, style = MaterialTheme.typography.bodyLarge)
         }
         BasicTextField(
             value = vm.query,
@@ -1119,7 +1196,12 @@ private fun RowScope.SearchField(vm: MainViewModel) {
             keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
             modifier = Modifier
                 .fillMaxWidth()
-                .focusRequester(focus),
+                .focusRequester(focus)
+                .onPreviewKeyEvent { event ->
+                    if (listen == null || !event.isVoiceKey) return@onPreviewKeyEvent false
+                    if (event.type == KeyEventType.KeyUp) listen()
+                    true
+                },
         )
     }
     if (vm.query.isNotEmpty()) {

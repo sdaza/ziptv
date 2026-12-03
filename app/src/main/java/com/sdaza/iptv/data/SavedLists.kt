@@ -1,5 +1,8 @@
 package com.sdaza.iptv.data
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 // The desktop app compiles Models.kt without this file, so the groups below stay out of its `when`s over GroupSel.
 
 /** One of the viewer's own channel lists. */
@@ -11,8 +14,23 @@ data object NewChannelList : GroupSel
 /** The movies or shows saved from their details. */
 data class SavedSel(val section: Section) : GroupSel
 
-/** A channel list the viewer made, holding [channels] by [channelListKey], in the order they were added. */
-data class ChannelList(val name: String, val channels: List<String> = emptyList())
+/**
+ * A channel list the viewer made, holding [channels] by [channelListKey], in the order they were added. [icon] is one
+ * of [LIST_ICONS], or null for the plain list icon.
+ */
+data class ChannelList(
+    val name: String,
+    val channels: List<String> = emptyList(),
+    val icon: String? = null,
+)
+
+/** The icons a list can wear, by the ids that are saved; the screens map them to drawings. */
+val LIST_ICONS = listOf(
+    "kids", "sports", "news", "film",
+    "music", "star", "heart", "tv",
+    "pets", "food", "travel", "games",
+    "school", "home", "nature", "theater",
+)
 
 /** A movie or show saved for later. No stream address: the provider's login is part of it. */
 data class SavedTitle(
@@ -58,6 +76,42 @@ fun createList(lists: List<ChannelList>, raw: String): List<ChannelList> =
     if (listNameError(lists, raw) != null) lists else lists + ChannelList(cleanListName(raw))
 
 fun deleteList(lists: List<ChannelList>, name: String): List<ChannelList> = lists.filterNot { it.name == name }
+
+/** [lists] with [name] moved, the others keeping their order; unchanged when it can't move that way. */
+fun moveList(lists: List<ChannelList>, name: String, move: Move): List<ChannelList> {
+    val order = moveAmong(lists.map { it.name }, name, move) ?: return lists
+    val byName = lists.associateBy { it.name }
+    return order.map { byName.getValue(it) }
+}
+
+/** [lists] with [name] wearing [icon], an id of [LIST_ICONS], or the plain list icon for null or any other id. */
+fun setListIcon(lists: List<ChannelList>, name: String, icon: String?): List<ChannelList> =
+    lists.map { if (it.name == name) it.copy(icon = icon?.takeIf { id -> id in LIST_ICONS }) else it }
+
+/** How the lists are kept in the preferences, and so in a backup: in the order they're shown. */
+fun channelListsToJson(lists: List<ChannelList>): String {
+    val array = JSONArray()
+    lists.forEach { list ->
+        val o = JSONObject().put("name", list.name).put("channels", JSONArray(list.channels))
+        list.icon?.let { o.put("icon", it) }
+        array.put(o)
+    }
+    return array.toString()
+}
+
+/** The lists [json] holds, in its order; a list saved before icons existed has none. */
+fun channelListsFromJson(json: String?): List<ChannelList> = runCatching {
+    val array = JSONArray(json ?: "[]")
+    List(array.length()) { i ->
+        val o = array.getJSONObject(i)
+        val channels = o.optJSONArray("channels")
+        ChannelList(
+            name = o.getString("name"),
+            channels = channels?.let { List(it.length()) { j -> it.getString(j) } }.orEmpty(),
+            icon = o.optString("icon").takeIf { it in LIST_ICONS },
+        )
+    }
+}.getOrDefault(emptyList())
 
 fun addToList(lists: List<ChannelList>, name: String, key: String): List<ChannelList> =
     lists.map { if (it.name == name && key !in it.channels) it.copy(channels = it.channels + key) else it }

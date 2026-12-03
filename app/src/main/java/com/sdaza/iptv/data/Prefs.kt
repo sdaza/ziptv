@@ -69,18 +69,8 @@ class Prefs(context: Context) {
         set(value) = putRefs("recent", value)
 
     var channelLists: List<ChannelList>
-        get() = runCatching {
-            val array = JSONArray(sp.getString("channelLists", "[]"))
-            List(array.length()) { i ->
-                val o = array.getJSONObject(i)
-                ChannelList(o.getString("name"), o.optJSONArray("channels")?.strings().orEmpty())
-            }
-        }.getOrDefault(emptyList())
-        set(value) = sp.edit {
-            val array = JSONArray()
-            value.forEach { array.put(JSONObject().put("name", it.name).put("channels", JSONArray(it.channels))) }
-            putString("channelLists", array.toString())
-        }
+        get() = channelListsFromJson(sp.getString("channelLists", null))
+        set(value) = sp.edit { putString("channelLists", channelListsToJson(value)) }
 
     /** Movies and shows saved from their details, latest first. */
     var savedTitles: List<SavedTitle>

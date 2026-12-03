@@ -309,7 +309,7 @@ internal fun GuideHome(vm: MainViewModel, modifier: Modifier, onMenu: () -> Unit
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                BrowseTopBar(vm, onMenu = null, clock = false, onGuide = onClose, guideShown = true)
+                BrowseTopBar(vm, onMenu = null, clock = false, onGuide = onClose, guideShown = true, search = false)
                 FocusInfo(vm, focus, today, zone, Modifier.weight(1f).fadeBottom())
             }
         }

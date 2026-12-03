@@ -45,13 +45,18 @@ The screenshots use the test server in `.devtest/`, so the channels, posters and
   list** in the menu (or **Settings → Channel lists**) and name it; on a TV, OK opens the keyboard. To put a channel in
   a list, hold OK on it (long-press on a phone) and choose **Add to “Kids”**, or use the list button beside the star
   under the picture. A channel can be in several lists, and the same menu takes it out again. Hold OK on a list in the
-  menu to delete it; its channels stay in the playlist. Lists keep channels by group and name, so they survive a new
-  server address or password.
+  menu to move it up or down, give it an icon (kids, sports, news, film, music and more) or delete it; its channels
+  stay in the playlist. **Settings → Channel lists** has the same: the arrows move a list, OK on its row picks the
+  icon. Your order and icons show wherever the lists do, and are kept in backups. Lists keep channels by group and
+  name, so they survive a new server address or password.
 - **Movies and shows** from Xtream accounts, with details, seasons, episodes and Continue watching. To keep a
   title in **Saved**, at the top of the Movies or Shows menu, hold OK on its poster (long-press on a phone) and choose
   **Save**, or use **Save** beside Play on its details. The same menu, or **Saved** beside Play, takes it off again;
   saved posters show a bookmark.
-- **Made for the remote** on Android TV and Google TV, and for touch on phones and tablets.
+- **Made for the remote** on Android TV and Google TV, and for touch on phones and tablets. **Search** is the first
+  row of the menu on the left; choose it and the search field opens there, with the keyboard. Press the remote's
+  microphone button and say a channel or title: the TV's own voice input types it into the field. On a phone, search
+  is the magnifier at the top, or the same row in the menu.
 - **Playback** with audio and subtitle tracks, zoom, a sleep timer, picture-in-picture from the player, background audio
   with media controls, and Chromecast. **Larger buffer for channels that stall**, in Settings, is off until you turn
   it on; then only a channel that keeps stalling waits for more video before playing, up to 15 seconds, for the rest

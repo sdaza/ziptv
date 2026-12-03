@@ -30,8 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -91,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sdaza.iptv.BuildConfig
 import com.sdaza.iptv.data.AccountInfo
+import com.sdaza.iptv.data.Move
 import com.sdaza.iptv.data.Section
 import com.sdaza.iptv.data.SourceType
 import com.sdaza.iptv.data.groupKey
@@ -272,17 +274,30 @@ fun SettingsScreen(vm: MainViewModel) {
                 )
 
                 SectionLabel("Channel lists")
-                vm.channelLists.forEach { list ->
-                    SettingRow(
-                        icon = Icons.AutoMirrored.Outlined.List,
-                        title = list.name,
-                        subtitle = plural(vm.listSize(list.name), "channel"),
-                        trailing = {
-                            IconButton(onClick = { vm.deleteChannelList(list.name) }) {
-                                Icon(Icons.Outlined.Delete, contentDescription = "Delete “${list.name}”")
-                            }
-                        },
-                    )
+                vm.channelLists.forEachIndexed { index, list ->
+                    // Keyed by name, so the remote stays on a list's buttons as it moves.
+                    key(list.name) {
+                        SettingRow(
+                            icon = listIconVector(list.icon),
+                            title = list.name,
+                            subtitle = plural(vm.listSize(list.name), "channel") + " · OK to change the icon",
+                            onClick = { vm.requestListIcon(list.name) },
+                            trailing = {
+                                IconButton(onClick = { vm.moveChannelList(list.name, Move.Up) }, enabled = index > 0) {
+                                    Icon(Icons.Filled.ArrowUpward, contentDescription = "Move “${list.name}” up")
+                                }
+                                IconButton(
+                                    onClick = { vm.moveChannelList(list.name, Move.Down) },
+                                    enabled = index < vm.channelLists.lastIndex,
+                                ) {
+                                    Icon(Icons.Filled.ArrowDownward, contentDescription = "Move “${list.name}” down")
+                                }
+                                IconButton(onClick = { vm.deleteChannelList(list.name) }) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = "Delete “${list.name}”")
+                                }
+                            },
+                        )
+                    }
                 }
                 SettingRow(
                     icon = Icons.Filled.Add,

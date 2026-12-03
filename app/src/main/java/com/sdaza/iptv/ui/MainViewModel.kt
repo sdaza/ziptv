@@ -39,6 +39,7 @@ import com.sdaza.iptv.data.EpgRepository
 import com.sdaza.iptv.data.Episode
 import com.sdaza.iptv.data.FavoriteRef
 import com.sdaza.iptv.data.GroupSel
+import com.sdaza.iptv.data.LIST_ICONS
 import com.sdaza.iptv.data.Movie
 import com.sdaza.iptv.data.MovieInfo
 import com.sdaza.iptv.data.Move
@@ -72,12 +73,14 @@ import com.sdaza.iptv.data.listNameError
 import com.sdaza.iptv.data.listsHolding
 import com.sdaza.iptv.data.looksAdult
 import com.sdaza.iptv.data.moveAmong
+import com.sdaza.iptv.data.moveList
 import com.sdaza.iptv.data.nameRanks
 import com.sdaza.iptv.data.needsServerZone
 import com.sdaza.iptv.data.placeAmong
 import com.sdaza.iptv.data.readBackup
 import com.sdaza.iptv.data.removeFromList
 import com.sdaza.iptv.data.savedKey
+import com.sdaza.iptv.data.setListIcon
 import com.sdaza.iptv.data.sortedByName
 import com.sdaza.iptv.data.sortedByRank
 import com.sdaza.iptv.data.target
@@ -134,6 +137,8 @@ data class GroupItem(
     val count: Int?,
     val locked: Boolean,
     val groupKey: String? = null,
+    /** The icon a channel list wears, an id of [LIST_ICONS]; null for the plain one. */
+    val listIcon: String? = null,
 ) {
     val key: String = when (selection) {
         GroupSel.Favorites -> "\u0000favorites"
@@ -502,7 +507,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 buildList {
                     add(GroupItem(GroupSel.Favorites, "Favorites", favoriteChannels.size, locked = false))
                     channelLists.forEach { list ->
-                        add(GroupItem(ChannelListSel(list.name), list.name, channelsOfList(list.name).size, false))
+                        add(
+                            GroupItem(
+                                ChannelListSel(list.name), list.name, channelsOfList(list.name).size, false,
+                                listIcon = list.icon,
+                            ),
+                        )
                     }
                     add(GroupItem(NewChannelList, "New list", null, locked = false))
                     if (recentChannels.isNotEmpty()) {
@@ -1768,6 +1778,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         channelLists = if (inList) removeFromList(channelLists, name, key) else addToList(channelLists, name, key)
         prefs.channelLists = channelLists
         snack = Snack(if (inList) "Removed from “$name”" else "Added to “$name”")
+    }
+
+    /** Moves the list one step, or to an end, in the order every screen shows the lists in. */
+    fun moveChannelList(name: String, move: Move) {
+        val moved = moveList(channelLists, name, move)
+        if (moved == channelLists) return
+        channelLists = moved
+        prefs.channelLists = moved
+    }
+
+    /** Whose icon is being picked, or null when no picker is open. */
+    var listIconRequest by mutableStateOf<String?>(null)
+        private set
+
+    fun requestListIcon(name: String) {
+        if (channelLists.any { it.name == name }) listIconRequest = name
+    }
+
+    fun cancelListIcon() {
+        listIconRequest = null
+    }
+
+    /** Gives the list the icon [icon] of [LIST_ICONS], or the plain one for null. */
+    fun chooseListIcon(name: String, icon: String?) {
+        listIconRequest = null
+        val changed = setListIcon(channelLists, name, icon)
+        if (changed == channelLists) return
+        channelLists = changed
+        prefs.channelLists = changed
     }
 
     /** Deletes the list, not its channels, which stay in the playlist. */

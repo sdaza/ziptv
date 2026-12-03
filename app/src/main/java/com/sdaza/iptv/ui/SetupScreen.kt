@@ -1,10 +1,6 @@
 package com.sdaza.iptv.ui
 
-import android.content.Intent
-import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,7 +55,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -327,18 +322,8 @@ private fun Field(
 /** Fills in a field from what's said to the voice input the device comes with; nothing shows where it has none. */
 @Composable
 private fun SpeechButton(what: String, onSpoken: (String) -> Unit) {
-    val context = LocalContext.current
-    val listen = remember(what) {
-        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, what)
-    }
-    val available = remember(listen) { listen.resolveActivity(context.packageManager) != null }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(onSpoken)
-    }
-    if (!available) return
-    IconButton(onClick = { runCatching { launcher.launch(listen) } }, modifier = Modifier.padding(start = 4.dp)) {
+    val listen = rememberSpeechInput(what, onSpoken) ?: return
+    IconButton(onClick = listen, modifier = Modifier.padding(start = 4.dp)) {
         Icon(Icons.Outlined.Mic, contentDescription = "Say the $what")
     }
 }

@@ -144,6 +144,14 @@ fun AppRoot(vm: MainViewModel) {
             vm.listNameRequest?.let { request ->
                 ListNameDialog(request, onSubmit = vm::submitListName, onDismiss = vm::cancelListName)
             }
+            vm.listIconRequest?.let { name ->
+                ListIconDialog(
+                    name,
+                    current = vm.channelLists.firstOrNull { it.name == name }?.icon,
+                    onChoose = { vm.chooseListIcon(name, it) },
+                    onDismiss = vm::cancelListIcon,
+                )
+            }
         }
     }
 }

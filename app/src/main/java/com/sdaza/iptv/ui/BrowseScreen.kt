@@ -1472,7 +1472,7 @@ private fun PosterGrid(vm: MainViewModel, start: StartFocus, modifier: Modifier,
         }
         posters.isEmpty() && !vm.searching && vm.activeSelection is SavedSel -> EmptyState(
             "Nothing saved yet",
-            "Open any of the $noun and choose Save to keep it here.",
+            "${if (isTelevision()) "Hold OK on" else "Long-press"} any of the $noun and choose Save to keep it here.",
             modifier,
         )
         posters.isEmpty() -> EmptyState(
@@ -1502,6 +1502,8 @@ private fun PosterGrid(vm: MainViewModel, start: StartFocus, modifier: Modifier,
                     onRemove = poster.entry?.let { entry -> { vm.removeWatched(entry) } }
                         ?: poster.saved?.let { saved -> { vm.removeSaved(saved) } },
                     removeLabel = if (poster.saved != null) "Remove from Saved" else "Remove from Continue watching",
+                    saved = if (poster.saved != null) null else vm.posterSaved(poster),
+                    onToggleSave = { vm.toggleSavedPoster(poster) },
                 )
             }
         }

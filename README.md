@@ -47,9 +47,10 @@ The screenshots use the test server in `.devtest/`, so the channels, posters and
   under the picture. A channel can be in several lists, and the same menu takes it out again. Hold OK on a list in the
   menu to delete it; its channels stay in the playlist. Lists keep channels by group and name, so they survive a new
   server address or password.
-- **Movies and shows** from Xtream accounts, with details, seasons, episodes and Continue watching. **Save** on a
-  movie's or show's details puts it in **Saved**, at the top of the Movies or Shows menu; select it again
-  (**Saved**), or hold OK on the poster in Saved, to take it off.
+- **Movies and shows** from Xtream accounts, with details, seasons, episodes and Continue watching. To keep a
+  title in **Saved**, at the top of the Movies or Shows menu, hold OK on its poster (long-press on a phone) and choose
+  **Save**, or use **Save** beside Play on its details. The same menu, or **Saved** beside Play, takes it off again;
+  saved posters show a bookmark.
 - **Made for the remote** on Android TV and Google TV, and for touch on phones and tablets.
 - **Playback** with audio and subtitle tracks, zoom, a sleep timer, picture-in-picture from the player, background audio
   with media controls, and Chromecast. **Larger buffer for channels that stall**, in Settings, is off until you turn

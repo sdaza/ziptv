@@ -78,9 +78,11 @@ fun PosterTile(
     onRemove: (() -> Unit)?,
     modifier: Modifier = Modifier,
     removeLabel: String = "Remove from Continue watching",
+    saved: Boolean? = null,
+    onToggleSave: () -> Unit = {},
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val openMenu = onRemove?.let { { menuOpen = true } }
+    val openMenu = if (onRemove != null || saved != null) ({ menuOpen = true }) else null
     var focused by remember { mutableStateOf(false) }
     val tv = isTelevision()
     Box(modifier) {
@@ -119,6 +121,20 @@ fun PosterTile(
                             .padding(horizontal = 5.dp, vertical = 1.dp),
                     )
                 }
+                if (saved == true) {
+                    Icon(
+                        Icons.Filled.Bookmark,
+                        contentDescription = "Saved",
+                        tint = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(5.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.6f))
+                            .padding(2.dp)
+                            .size(16.dp),
+                    )
+                }
                 poster.progress?.let { ProgressStrip(it, Modifier.align(Alignment.BottomCenter)) }
             }
             Spacer(Modifier.height(8.dp))
@@ -133,20 +149,37 @@ fun PosterTile(
                 Text(it, style = MaterialTheme.typography.labelSmall, color = Palette.TextMuted, maxLines = 1)
             }
         }
-        if (onRemove != null) {
+        if (openMenu != null) {
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
                 modifier = Modifier.ignoreHeldPress(),
             ) {
-                DropdownMenuItem(
-                    text = { Text(removeLabel) },
-                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
-                    onClick = {
-                        menuOpen = false
-                        onRemove()
-                    },
-                )
+                if (saved != null) {
+                    DropdownMenuItem(
+                        text = { Text(if (saved) "Remove from Saved" else "Save") },
+                        leadingIcon = {
+                            Icon(
+                                if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onToggleSave()
+                        },
+                    )
+                }
+                if (onRemove != null) {
+                    DropdownMenuItem(
+                        text = { Text(removeLabel) },
+                        leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onRemove()
+                        },
+                    )
+                }
             }
         }
     }
@@ -222,8 +255,13 @@ fun MovieDetailsScreen(vm: MainViewModel) {
                     Facts(listOfNotNull(year, info?.duration, (movie.rating ?: info?.rating)?.let { "★ %.1f".format(it) }))
                     info?.genre?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted, maxLines = 2) }
                     Spacer(Modifier.height(16.dp))
+                    val save = @Composable {
+                        SaveButton(vm.isSaved(Section.Movies, movie.id)) { vm.toggleSavedMovie(movie) }
+                    }
                     if (entry != null) {
-                        PlayButton("Resume from ${formatClock(entry.position)}", playFocus) { vm.playMovie(movie) }
+                        PlayRow(save) {
+                            PlayButton("Resume from ${formatClock(entry.position)}", playFocus) { vm.playMovie(movie) }
+                        }
                         ThinProgress(
                             entry.progress(),
                             Modifier
@@ -238,9 +276,8 @@ fun MovieDetailsScreen(vm: MainViewModel) {
                             modifier = Modifier.padding(top = 10.dp),
                         )
                     } else {
-                        PlayButton("Play", playFocus) { vm.playMovie(movie) }
+                        PlayRow(save) { PlayButton("Play", playFocus) { vm.playMovie(movie) } }
                     }
-                    SaveButton(vm.isSaved(Section.Movies, movie.id)) { vm.toggleSavedMovie(movie) }
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -287,15 +324,17 @@ fun SeriesDetailsScreen(vm: MainViewModel) {
                                 Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted, maxLines = 2)
                             }
                             Spacer(Modifier.height(16.dp))
-                            when {
-                                resume != null -> PlayButton("$resumeVerb S${resume.season} E${resume.number}", playFocus) {
-                                    vm.playEpisode(show, resume)
-                                }
-                                first != null -> PlayButton("Play S${first.season} E${first.number}", playFocus) {
-                                    vm.playEpisode(show, first)
+                            PlayRow({ SaveButton(vm.isSaved(Section.Shows, show.id)) { vm.toggleSavedShow(show) } }) {
+                                when {
+                                    resume != null ->
+                                        PlayButton("$resumeVerb S${resume.season} E${resume.number}", playFocus) {
+                                            vm.playEpisode(show, resume)
+                                        }
+                                    first != null -> PlayButton("Play S${first.season} E${first.number}", playFocus) {
+                                        vm.playEpisode(show, first)
+                                    }
                                 }
                             }
-                            SaveButton(vm.isSaved(Section.Shows, show.id)) { vm.toggleSavedShow(show) }
                         }
                     }
                     Spacer(Modifier.height(16.dp))
@@ -488,15 +527,30 @@ private fun PlayButton(label: String, focus: FocusRequester, onClick: () -> Unit
     PillButton(label, onClick, Modifier.focusRequester(focus), icon = Icons.Filled.PlayArrow, accent = true)
 }
 
-/** Puts the title in Saved, or takes it out. */
+/** The main play button with [save] to its right. */
+@Composable
+private fun PlayRow(save: @Composable () -> Unit, play: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        play()
+        save()
+    }
+}
+
+/** Puts the title in Saved, or takes it out; on a phone just the icon, so it fits beside Play. */
 @Composable
 private fun SaveButton(saved: Boolean, onClick: () -> Unit) {
-    PillButton(
-        if (saved) "Saved" else "Save",
-        onClick = onClick,
-        icon = if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-        modifier = Modifier.padding(top = 10.dp),
-    )
+    val icon = if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder
+    if (isTelevision()) {
+        PillButton(if (saved) "Saved" else "Save", onClick = onClick, icon = icon)
+    } else {
+        PillIconButton(
+            icon,
+            description = if (saved) "Remove from Saved" else "Save",
+            onClick = onClick,
+            size = 40.dp,
+            fill = Palette.SelectedChip,
+        )
+    }
 }
 
 @Composable

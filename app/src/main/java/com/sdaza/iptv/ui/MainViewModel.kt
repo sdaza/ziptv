@@ -1237,32 +1237,59 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun isSaved(section: Section, id: String): Boolean = savedTitles.any { it.key == savedKey(section, id) }
 
-    fun toggleSavedMovie(target: Movie) = toggleSavedTitle(
-        SavedTitle(
-            section = Section.Movies,
-            id = target.id,
-            title = target.name,
-            image = target.poster,
-            rating = target.rating ?: movieInfo?.rating,
-            extension = target.extension,
-            categoryId = target.categoryId,
-            categoryKey = detailsCategoryKey,
-            savedAt = System.currentTimeMillis(),
-        ),
+    fun toggleSavedMovie(target: Movie) =
+        toggleSavedTitle(savedTitleOf(target, movieInfo?.rating, detailsCategoryKey))
+
+    fun toggleSavedShow(target: Series) =
+        toggleSavedTitle(savedTitleOf(target, seriesInfo?.rating, detailsCategoryKey))
+
+    /** What saving [poster] from a grid would keep, or null for a tile that isn't a movie or show. */
+    private fun savedTitleOf(poster: Poster): SavedTitle? {
+        poster.saved?.let { return it }
+        poster.movie?.let { return savedTitleOf(it, null, categoryKeyFor(Section.Movies, it.categoryId)) }
+        poster.series?.let { return savedTitleOf(it, null, categoryKeyFor(Section.Shows, it.categoryId)) }
+        val entry = poster.entry ?: return null
+        return if (entry.isEpisode) {
+            val id = entry.seriesId ?: return null
+            val show = Series(id, entry.seriesName ?: entry.title, entry.image, null, null, null, null, null)
+            savedTitleOf(show, null, entry.categoryKey)
+        } else {
+            val movie = Movie(entry.itemId, entry.title, entry.image, null, entry.extension, null)
+            savedTitleOf(movie, null, entry.categoryKey)
+        }
+    }
+
+    private fun savedTitleOf(target: Movie, rating: Double?, categoryKey: String?) = SavedTitle(
+        section = Section.Movies,
+        id = target.id,
+        title = target.name,
+        image = target.poster,
+        rating = target.rating ?: rating,
+        extension = target.extension,
+        categoryId = target.categoryId,
+        categoryKey = categoryKey,
+        savedAt = System.currentTimeMillis(),
     )
 
-    fun toggleSavedShow(target: Series) = toggleSavedTitle(
-        SavedTitle(
-            section = Section.Shows,
-            id = target.id,
-            title = target.name,
-            image = target.cover,
-            rating = target.rating ?: seriesInfo?.rating,
-            categoryId = target.categoryId,
-            categoryKey = detailsCategoryKey,
-            savedAt = System.currentTimeMillis(),
-        ),
+    private fun savedTitleOf(target: Series, rating: Double?, categoryKey: String?) = SavedTitle(
+        section = Section.Shows,
+        id = target.id,
+        title = target.name,
+        image = target.cover,
+        rating = target.rating ?: rating,
+        categoryId = target.categoryId,
+        categoryKey = categoryKey,
+        savedAt = System.currentTimeMillis(),
     )
+
+    /** Whether [poster] is in Saved; null if it can't be saved. */
+    fun posterSaved(poster: Poster): Boolean? =
+        savedTitleOf(poster)?.let { title -> savedTitles.any { it.key == title.key } }
+
+    /** Saves [poster] without opening it, or takes it out of Saved. */
+    fun toggleSavedPoster(poster: Poster) {
+        savedTitleOf(poster)?.let(::toggleSavedTitle)
+    }
 
     private fun toggleSavedTitle(title: SavedTitle) {
         val before = savedTitles

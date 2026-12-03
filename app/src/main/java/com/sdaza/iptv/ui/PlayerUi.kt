@@ -965,13 +965,6 @@ private fun FullscreenOverlay(
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        channel.number.toString(),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Palette.Accent,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
                         channel.name,
                         style = MaterialTheme.typography.titleLarge,
                         color = Color.White,

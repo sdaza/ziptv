@@ -130,7 +130,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -1170,9 +1169,7 @@ private fun ChannelList(
         }
     }
     val platformScroll = LocalBringIntoViewSpec.current
-    val rowScroll = remember(platformScroll, listState, tv) {
-        if (tv) WholeChannelRows(platformScroll, listState) else platformScroll
-    }
+    val rowScroll = remember(platformScroll, tv) { if (tv) OnlyIntoView(platformScroll) else platformScroll }
     val list: @Composable (Modifier) -> Unit = { listModifier ->
         CompositionLocalProvider(LocalBringIntoViewSpec provides rowScroll) {
             LazyColumn(
@@ -1269,23 +1266,21 @@ private fun ChannelList(
 }
 
 /**
- * On TV a list scrolls to keep the focused row 30% of the way down, which would leave a row cut off under the list's
- * header: this scrolls the way [platform] does, but to the nearest edge between two rows, keeping the focused one in
- * view. Rows differ in height, so the edges come from what [state] has laid out.
+ * On TV a list scrolls on every focus move to keep the focused row 30% of the way down, so the whole list shifts under
+ * the remote. This leaves a row that's fully on screen where it is, and scrolls one that isn't only as far as it takes
+ * to show all of it. It's asked again on every frame of the scroll, so once the row is in, it answers nothing.
  */
 @OptIn(ExperimentalFoundationApi::class)
-private class WholeChannelRows(private val platform: BringIntoViewSpec, private val state: LazyListState) :
-    BringIntoViewSpec {
+private class OnlyIntoView(private val platform: BringIntoViewSpec) : BringIntoViewSpec {
     override val scrollAnimationSpec: AnimationSpec<Float> get() = platform.scrollAnimationSpec
 
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        val distance = platform.calculateScrollDistance(offset, size, containerSize)
-        val row = state.layoutInfo.visibleItemsInfo
-            .firstOrNull { it.offset <= distance && it.offset + it.size > distance }
-            ?: return distance
-        val edge = if (distance - row.offset < row.size / 2f) row.offset else row.offset + row.size
-        val lowest = offset + size - containerSize
-        return if (lowest > offset) distance else edge.toFloat().coerceIn(lowest, offset)
+        val end = offset + size
+        return when {
+            offset >= 0f && end <= containerSize -> 0f
+            offset < 0f || size > containerSize -> offset
+            else -> end - containerSize
+        }
     }
 }
 
@@ -1509,22 +1504,14 @@ private fun ChannelRow(
             .onFocusChanged { focused = it.hasFocus }
             .then(press)
             .then(if (playing) Modifier.selectedMark() else Modifier)
-            .padding(end = if (tv) 16.dp else 8.dp, top = if (tv) 14.dp else 8.dp, bottom = if (tv) 14.dp else 8.dp),
+            .padding(
+                start = if (tv) 18.dp else 12.dp,
+                end = if (tv) 16.dp else 8.dp,
+                top = if (tv) 14.dp else 8.dp,
+                bottom = if (tv) 14.dp else 8.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            channel.number.toString(),
-            style = MaterialTheme.typography.labelMedium,
-            color = when {
-                playing -> Palette.Accent
-                focused -> Palette.TextFocused
-                else -> Palette.TextMuted
-            },
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            modifier = Modifier.width(if (tv) 44.dp else 36.dp),
-        )
-        Spacer(Modifier.width(if (tv) 16.dp else 12.dp))
         ChannelLogo(
             channel,
             guideLogo,
@@ -1685,12 +1672,6 @@ internal fun ProgrammeInfo(vm: MainViewModel, modifier: Modifier) {
             .padding(top = if (tv) 20.dp else 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                channel.number.toString(),
-                style = MaterialTheme.typography.titleSmall,
-                color = Palette.Accent,
-            )
-            Spacer(Modifier.width(if (tv) 12.dp else 8.dp))
             Text(
                 channel.name,
                 style = MaterialTheme.typography.titleMedium,

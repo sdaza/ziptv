@@ -68,6 +68,58 @@ class Prefs(context: Context) {
         get() = refs("recent")
         set(value) = putRefs("recent", value)
 
+    var channelLists: List<ChannelList>
+        get() = runCatching {
+            val array = JSONArray(sp.getString("channelLists", "[]"))
+            List(array.length()) { i ->
+                val o = array.getJSONObject(i)
+                ChannelList(o.getString("name"), o.optJSONArray("channels")?.strings().orEmpty())
+            }
+        }.getOrDefault(emptyList())
+        set(value) = sp.edit {
+            val array = JSONArray()
+            value.forEach { array.put(JSONObject().put("name", it.name).put("channels", JSONArray(it.channels))) }
+            putString("channelLists", array.toString())
+        }
+
+    /** Movies and shows saved from their details, latest first. */
+    var savedTitles: List<SavedTitle>
+        get() = runCatching {
+            val array = JSONArray(sp.getString("savedTitles", "[]"))
+            List(array.length()) { i ->
+                val o = array.getJSONObject(i)
+                SavedTitle(
+                    section = Section.entries.first { it.key == o.getString("section") },
+                    id = o.getString("id"),
+                    title = o.optString("title"),
+                    image = o.optString("image").ifEmpty { null },
+                    rating = o.optDouble("rating").takeIf { !it.isNaN() },
+                    extension = o.optString("extension", "mp4"),
+                    categoryId = o.optString("categoryId").ifEmpty { null },
+                    categoryKey = o.optString("categoryKey").ifEmpty { null },
+                    savedAt = o.optLong("savedAt"),
+                )
+            }
+        }.getOrDefault(emptyList())
+        set(value) = sp.edit {
+            val array = JSONArray()
+            value.forEach { t ->
+                array.put(
+                    JSONObject()
+                        .put("section", t.section.key)
+                        .put("id", t.id)
+                        .put("title", t.title)
+                        .put("image", t.image.orEmpty())
+                        .apply { t.rating?.let { put("rating", it) } }
+                        .put("extension", t.extension)
+                        .put("categoryId", t.categoryId.orEmpty())
+                        .put("categoryKey", t.categoryKey.orEmpty())
+                        .put("savedAt", t.savedAt),
+                )
+            }
+            putString("savedTitles", array.toString())
+        }
+
     var groupOrder: List<String>
         get() = runCatching { JSONArray(sp.getString("groupOrder", "[]")).strings() }.getOrDefault(emptyList())
         set(value) = sp.edit { putString("groupOrder", JSONArray(value).toString()) }

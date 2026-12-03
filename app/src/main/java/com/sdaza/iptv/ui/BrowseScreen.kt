@@ -51,7 +51,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
@@ -62,6 +67,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VerticalAlignTop
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.HistoryToggleOff
 import androidx.compose.material.icons.outlined.LiveTv
@@ -135,10 +141,13 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sdaza.iptv.data.Channel
+import com.sdaza.iptv.data.ChannelListSel
 import com.sdaza.iptv.data.ChannelSort
 import com.sdaza.iptv.data.GroupSel
 import com.sdaza.iptv.data.Move
+import com.sdaza.iptv.data.NewChannelList
 import com.sdaza.iptv.data.Programme
+import com.sdaza.iptv.data.SavedSel
 import com.sdaza.iptv.data.Section
 import com.sdaza.iptv.ui.theme.Palette
 import kotlinx.coroutines.delay
@@ -565,7 +574,11 @@ private fun LazyItemScope.ReorderableGroup(
                     item = item,
                     draggable = movable,
                     onClick = onClick,
-                    onLongPress = if (item.groupKey != null) ({ menuOpen = true }) else null,
+                    onLongPress = if (item.groupKey != null || item.selection is ChannelListSel) {
+                        { menuOpen = true }
+                    } else {
+                        null
+                    },
                     onDrop = drop,
                 ),
             )
@@ -585,6 +598,15 @@ private fun LazyItemScope.ReorderableGroup(
     }
 }
 
+/** Icons of the viewer's channel lists and saved titles in the group menu. */
+private val GroupSel.extraIcon: ImageVector?
+    get() = when (this) {
+        is ChannelListSel -> Icons.AutoMirrored.Outlined.List
+        NewChannelList -> Icons.Filled.Add
+        is SavedSel -> Icons.Filled.Bookmark
+        else -> null
+    }
+
 @Composable
 private fun GroupChip(item: GroupItem, selected: Boolean, dragging: Boolean, press: Modifier) {
     PillChip(
@@ -595,7 +617,7 @@ private fun GroupChip(item: GroupItem, selected: Boolean, dragging: Boolean, pre
         icon = when (item.selection) {
             GroupSel.Favorites -> Icons.Filled.Star
             GroupSel.Recent, is GroupSel.Continue -> Icons.Outlined.History
-            else -> null
+            else -> item.selection.extraIcon
         },
     ) { color ->
         if (item.locked) Icon(Icons.Filled.Lock, contentDescription = "Blocked", tint = color, modifier = Modifier.size(12.dp))
@@ -780,7 +802,7 @@ private fun GroupRow(item: GroupItem, selected: Boolean, dragging: Boolean, pres
             GroupSel.Favorites -> Icons.Filled.Star
             GroupSel.All -> Icons.Outlined.Tv
             GroupSel.Recent, is GroupSel.Continue -> Icons.Outlined.History
-            else -> null
+            else -> item.selection.extraIcon
         }
         Box(Modifier.width(28.dp)) {
             if (icon != null) {
@@ -836,6 +858,16 @@ private fun GroupMenu(
     beforeMove: () -> Unit,
     onPickUp: () -> Unit,
 ) {
+    val list = item.selection as? ChannelListSel
+    if (list != null) {
+        DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, modifier = Modifier.ignoreHeldPress()) {
+            MenuItem("Delete list", Icons.Outlined.Delete) {
+                onDismiss()
+                vm.deleteChannelList(list.name)
+            }
+        }
+        return
+    }
     val key = item.groupKey ?: return
     val noun = if (item.selection is GroupSel.Vod) "category" else "group"
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, modifier = Modifier.ignoreHeldPress()) {
@@ -1130,6 +1162,8 @@ private fun ChannelList(
             vm.searching -> "Search" to "Type a channel name."
             vm.selection == GroupSel.Favorites ->
                 "No favorites yet" to "${if (tv) "Hold OK on" else "Long-press"} any channel to save it here."
+            vm.selection is ChannelListSel -> "“${vm.selectionTitle}” is empty" to
+                "${if (tv) "Hold OK on" else "Long-press"} any channel and add it to “${vm.selectionTitle}”."
             else -> "Nothing here" to "This group has no visible channels."
         }
         EmptyState(title, message, modifier)
@@ -1436,6 +1470,11 @@ private fun PosterGrid(vm: MainViewModel, start: StartFocus, modifier: Modifier,
         posters.isEmpty() && error != null && !vm.searching -> EmptyState("Couldn't load $noun", error, modifier) {
             TextButton(onClick = vm::retryVod) { Text("Retry") }
         }
+        posters.isEmpty() && !vm.searching && vm.activeSelection is SavedSel -> EmptyState(
+            "Nothing saved yet",
+            "Open any of the $noun and choose Save to keep it here.",
+            modifier,
+        )
         posters.isEmpty() -> EmptyState(
             if (vm.searching) "No matches" else "Nothing here",
             if (vm.searching) "No titles contain “${vm.query.trim()}”." else "This category is empty.",
@@ -1460,7 +1499,9 @@ private fun PosterGrid(vm: MainViewModel, start: StartFocus, modifier: Modifier,
                     poster = poster,
                     modifier = if (poster.key == vm.openedPosterKey) Modifier.focusRequester(openedFocus) else Modifier,
                     onClick = { vm.openPoster(poster) },
-                    onRemove = poster.entry?.let { entry -> { vm.removeWatched(entry) } },
+                    onRemove = poster.entry?.let { entry -> { vm.removeWatched(entry) } }
+                        ?: poster.saved?.let { saved -> { vm.removeSaved(saved) } },
+                    removeLabel = if (poster.saved != null) "Remove from Saved" else "Remove from Continue watching",
                 )
             }
         }
@@ -1583,6 +1624,8 @@ private fun ChannelMenu(
                 vm.removeRecent(channel)
             }
         }
+        HorizontalDivider(color = Palette.Divider)
+        ListMenuItems(vm, channel, onDismiss)
         val position = vm.movePosition(channel)
         if (position != null) {
             HorizontalDivider(color = Palette.Divider)
@@ -1605,6 +1648,26 @@ private fun ChannelMenu(
                 onReorder()
             }
         }
+    }
+}
+
+/** Adds [channel] to each of the viewer's lists, or takes it off one that has it, and makes a new list for it. */
+@Composable
+private fun ListMenuItems(vm: MainViewModel, channel: Channel, onDismiss: () -> Unit) {
+    val holding = vm.listsOf(channel)
+    vm.channelLists.forEach { list ->
+        val inList = list.name in holding
+        MenuItem(
+            if (inList) "Remove from “${list.name}”" else "Add to “${list.name}”",
+            if (inList) Icons.AutoMirrored.Filled.PlaylistAddCheck else Icons.AutoMirrored.Filled.PlaylistAdd,
+        ) {
+            onDismiss()
+            vm.toggleInList(channel, list.name)
+        }
+    }
+    MenuItem("New list…", Icons.Filled.Add) {
+        onDismiss()
+        vm.requestNewList(channel)
     }
 }
 
@@ -1685,6 +1748,25 @@ internal fun ProgrammeInfo(vm: MainViewModel, modifier: Modifier) {
                     contentDescription = if (favorite) "Remove from favorites" else "Add to favorites",
                     tint = if (favorite) Palette.Accent else Palette.TextSecondary,
                 )
+            }
+            Box {
+                var listsOpen by remember { mutableStateOf(false) }
+                val inAny = vm.listsOf(channel).isNotEmpty()
+                IconButton(onClick = { listsOpen = true }) {
+                    Icon(
+                        if (inAny) Icons.AutoMirrored.Filled.PlaylistAddCheck
+                        else Icons.AutoMirrored.Filled.PlaylistAdd,
+                        contentDescription = "Add to a list",
+                        tint = if (inAny) Palette.Accent else Palette.TextSecondary,
+                    )
+                }
+                DropdownMenu(
+                    expanded = listsOpen,
+                    onDismissRequest = { listsOpen = false },
+                    modifier = Modifier.ignoreHeldPress(),
+                ) {
+                    ListMenuItems(vm, channel, onDismiss = { listsOpen = false })
+                }
             }
         }
         if (now != null) {

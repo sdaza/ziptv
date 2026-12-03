@@ -30,11 +30,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.HourglassTop
 import androidx.compose.material.icons.outlined.Info
@@ -268,6 +271,26 @@ fun SettingsScreen(vm: MainViewModel) {
                     onClick = { vm.open(Screen.Groups) },
                 )
 
+                SectionLabel("Channel lists")
+                vm.channelLists.forEach { list ->
+                    SettingRow(
+                        icon = Icons.AutoMirrored.Outlined.List,
+                        title = list.name,
+                        subtitle = plural(vm.listSize(list.name), "channel"),
+                        trailing = {
+                            IconButton(onClick = { vm.deleteChannelList(list.name) }) {
+                                Icon(Icons.Outlined.Delete, contentDescription = "Delete “${list.name}”")
+                            }
+                        },
+                    )
+                }
+                SettingRow(
+                    icon = Icons.Filled.Add,
+                    title = "New list",
+                    subtitle = "Your own list of channels, such as Kids, next to Favorites in the menu",
+                    onClick = { vm.requestNewList() },
+                )
+
                 SectionLabel("Parental control")
                 SettingRow(
                     icon = Icons.Outlined.Lock,
@@ -280,7 +303,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 SettingRow(
                     icon = Icons.Outlined.SaveAlt,
                     title = "Back up settings",
-                    subtitle = "Save favorites, channel order, groups and viewing progress to a file",
+                    subtitle = "Save favorites, lists, channel order, groups and viewing progress to a file",
                     onClick = vm::startBackup,
                 )
                 SettingRow(

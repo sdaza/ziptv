@@ -31,8 +31,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -62,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.sdaza.iptv.data.Episode
+import com.sdaza.iptv.data.Section
 import com.sdaza.iptv.data.Series
 import com.sdaza.iptv.data.WatchEntry
 import com.sdaza.iptv.data.formatDuration
@@ -69,7 +72,13 @@ import com.sdaza.iptv.ui.theme.Palette
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PosterTile(poster: Poster, onClick: () -> Unit, onRemove: (() -> Unit)?, modifier: Modifier = Modifier) {
+fun PosterTile(
+    poster: Poster,
+    onClick: () -> Unit,
+    onRemove: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    removeLabel: String = "Remove from Continue watching",
+) {
     var menuOpen by remember { mutableStateOf(false) }
     val openMenu = onRemove?.let { { menuOpen = true } }
     var focused by remember { mutableStateOf(false) }
@@ -131,7 +140,7 @@ fun PosterTile(poster: Poster, onClick: () -> Unit, onRemove: (() -> Unit)?, mod
                 modifier = Modifier.ignoreHeldPress(),
             ) {
                 DropdownMenuItem(
-                    text = { Text("Remove from Continue watching") },
+                    text = { Text(removeLabel) },
                     leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
                     onClick = {
                         menuOpen = false
@@ -231,6 +240,7 @@ fun MovieDetailsScreen(vm: MainViewModel) {
                     } else {
                         PlayButton("Play", playFocus) { vm.playMovie(movie) }
                     }
+                    SaveButton(vm.isSaved(Section.Movies, movie.id)) { vm.toggleSavedMovie(movie) }
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -285,6 +295,7 @@ fun SeriesDetailsScreen(vm: MainViewModel) {
                                     vm.playEpisode(show, first)
                                 }
                             }
+                            SaveButton(vm.isSaved(Section.Shows, show.id)) { vm.toggleSavedShow(show) }
                         }
                     }
                     Spacer(Modifier.height(16.dp))
@@ -475,6 +486,17 @@ private fun Facts(facts: List<String>) {
 @Composable
 private fun PlayButton(label: String, focus: FocusRequester, onClick: () -> Unit) {
     PillButton(label, onClick, Modifier.focusRequester(focus), icon = Icons.Filled.PlayArrow, accent = true)
+}
+
+/** Puts the title in Saved, or takes it out. */
+@Composable
+private fun SaveButton(saved: Boolean, onClick: () -> Unit) {
+    PillButton(
+        if (saved) "Saved" else "Save",
+        onClick = onClick,
+        icon = if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+        modifier = Modifier.padding(top = 10.dp),
+    )
 }
 
 @Composable

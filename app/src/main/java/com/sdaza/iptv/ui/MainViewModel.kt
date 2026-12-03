@@ -30,6 +30,8 @@ import com.sdaza.iptv.data.Backup
 import com.sdaza.iptv.data.BackupException
 import com.sdaza.iptv.data.Category
 import com.sdaza.iptv.data.Channel
+import com.sdaza.iptv.data.ChannelList
+import com.sdaza.iptv.data.ChannelListSel
 import com.sdaza.iptv.data.ChannelSort
 import com.sdaza.iptv.data.DAY_MS
 import com.sdaza.iptv.data.DEFAULT_USER_AGENT
@@ -40,33 +42,46 @@ import com.sdaza.iptv.data.GroupSel
 import com.sdaza.iptv.data.Movie
 import com.sdaza.iptv.data.MovieInfo
 import com.sdaza.iptv.data.Move
+import com.sdaza.iptv.data.NewChannelList
 import com.sdaza.iptv.data.Playlist
 import com.sdaza.iptv.data.PlaylistRepository
 import com.sdaza.iptv.data.PlaylistSource
 import com.sdaza.iptv.data.Prefs
 import com.sdaza.iptv.data.Programme
+import com.sdaza.iptv.data.SavedSel
+import com.sdaza.iptv.data.SavedTitle
 import com.sdaza.iptv.data.Section
 import com.sdaza.iptv.data.Series
 import com.sdaza.iptv.data.SeriesInfo
 import com.sdaza.iptv.data.SourceType
 import com.sdaza.iptv.data.VodRepository
 import com.sdaza.iptv.data.WatchEntry
+import com.sdaza.iptv.data.addToList
 import com.sdaza.iptv.data.applyOrder
 import com.sdaza.iptv.data.archiveHolds
 import com.sdaza.iptv.data.catchupUrl
+import com.sdaza.iptv.data.channelListKey
+import com.sdaza.iptv.data.cleanListName
+import com.sdaza.iptv.data.createList
+import com.sdaza.iptv.data.deleteList
 import com.sdaza.iptv.data.friendlyMessage
 import com.sdaza.iptv.data.groupKey
 import com.sdaza.iptv.data.groupKeyName
 import com.sdaza.iptv.data.isNewerVersion
+import com.sdaza.iptv.data.listNameError
+import com.sdaza.iptv.data.listsHolding
 import com.sdaza.iptv.data.looksAdult
 import com.sdaza.iptv.data.moveAmong
 import com.sdaza.iptv.data.nameRanks
 import com.sdaza.iptv.data.needsServerZone
 import com.sdaza.iptv.data.placeAmong
 import com.sdaza.iptv.data.readBackup
+import com.sdaza.iptv.data.removeFromList
+import com.sdaza.iptv.data.savedKey
 import com.sdaza.iptv.data.sortedByName
 import com.sdaza.iptv.data.sortedByRank
 import com.sdaza.iptv.data.target
+import com.sdaza.iptv.data.toggleSaved
 import com.sdaza.iptv.data.xtreamLogin
 import com.sdaza.iptv.player.RemoteControls
 import com.sdaza.iptv.player.Stream
@@ -94,6 +109,9 @@ enum class Screen { Setup, Browse, Guide, Settings, Groups, MovieDetails, Series
 class PinRequest(val title: String, val create: Boolean, val onSuccess: () -> Unit)
 
 class Snack(val text: String, val action: String? = null, val onAction: (() -> Unit)? = null)
+
+/** Naming a new channel list; [channel], when given, goes in it. [show] opens the list once it's made. */
+class ListNameRequest(val channel: Channel?, val show: Boolean)
 
 /** Where Settings' look for a newer ziptv on GitHub has got to. */
 sealed interface AppUpdate {
@@ -124,6 +142,9 @@ data class GroupItem(
         is GroupSel.Continue -> "\u0000continue:${selection.section.key}"
         is GroupSel.Named -> "group:${selection.name}"
         is GroupSel.Vod -> "vod:${selection.section.key}:${selection.id}"
+        is ChannelListSel -> "\u0000list:${selection.name}"
+        NewChannelList -> "\u0000newlist"
+        is SavedSel -> "\u0000saved:${selection.section.key}"
     }
 
     /** What it's ordered by among its section's groups; null for the entries that always come first. */
@@ -145,6 +166,7 @@ data class Poster(
     val movie: Movie? = null,
     val series: Series? = null,
     val entry: WatchEntry? = null,
+    val saved: SavedTitle? = null,
 )
 
 /** The movie, episode or past programme shown in the fullscreen player. */
@@ -196,6 +218,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var blocked by mutableStateOf(prefs.blockedGroups)
         private set
     var favorites by mutableStateOf(prefs.favorites)
+        private set
+    var channelLists by mutableStateOf(prefs.channelLists)
+        private set
+    private var savedTitles by mutableStateOf(prefs.savedTitles)
+    var listNameRequest by mutableStateOf<ListNameRequest?>(null)
         private set
     var hasPin by mutableStateOf(prefs.hasPin)
         private set
@@ -417,6 +444,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         resolvedFavorites.filter { it.group !in blocked }
     }
 
+    private val byListKey: Map<String, Channel> by derivedStateOf {
+        HashMap<String, Channel>().apply { playlist?.channels?.forEach { putIfAbsent(channelListKey(it), it) } }
+    }
+
+    /** The channels of the viewer's list [name]; like favorites, blocked groups' channels stay out. */
+    private fun channelsOfList(name: String): List<Channel> =
+        channelLists.firstOrNull { it.name == name }?.channels.orEmpty()
+            .mapNotNull { byListKey[it] }
+            .filter { it.group !in blocked }
+
     val recentChannels: List<Channel> by derivedStateOf {
         val p = playlist ?: return@derivedStateOf emptyList()
         recent.mapNotNull { p.byUrl[it.url] ?: p.byName[it.name.lowercase()] }
@@ -464,6 +501,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val p = playlist ?: return@derivedStateOf emptyList()
                 buildList {
                     add(GroupItem(GroupSel.Favorites, "Favorites", favoriteChannels.size, locked = false))
+                    channelLists.forEach { list ->
+                        add(GroupItem(ChannelListSel(list.name), list.name, channelsOfList(list.name).size, false))
+                    }
+                    add(GroupItem(NewChannelList, "New list", null, locked = false))
                     if (recentChannels.isNotEmpty()) {
                         add(GroupItem(GroupSel.Recent, "Recent", recentChannels.size, locked = false))
                     }
@@ -478,6 +519,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             else -> buildList {
                 val resume = continueEntries(s)
                 if (resume.isNotEmpty()) add(GroupItem(GroupSel.Continue(s), "Continue watching", resume.size, locked = false))
+                add(GroupItem(SavedSel(s), "Saved", savedOf(s).size, locked = false))
                 orderedCategories[s].orEmpty().forEach { c ->
                     val key = groupKey(s, c.name)
                     if (key !in hidden) add(GroupItem(GroupSel.Vod(s, c.id, c.name), c.name, null, key in blocked, groupKey = key))
@@ -496,6 +538,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 GroupSel.Recent -> recentChannels
                 GroupSel.All -> sortedAsChosen(visibleChannels)
                 is GroupSel.Named -> if (accessible(s.name)) sortedAsChosen(orderedByGroup[s.name].orEmpty()) else emptyList()
+                is ChannelListSel -> sortedAsChosen(channelsOfList(s.name))
                 else -> emptyList()
             }
         }
@@ -515,6 +558,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .map(::seriesPoster)
             else -> when (val sel = activeSelection) {
                 is GroupSel.Continue -> continueEntries(s).map(::entryPoster)
+                is SavedSel -> savedOf(s).map(::savedPoster)
                 is GroupSel.Vod -> when {
                     !accessible(groupKey(s, sel.name)) || vodItemsKey != itemsKey(sel) -> emptyList()
                     s == Section.Movies -> vodMovies.map(::moviePoster)
@@ -536,6 +580,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             is GroupSel.Continue -> "Continue watching"
             is GroupSel.Named -> s.name
             is GroupSel.Vod -> s.name
+            is ChannelListSel -> s.name
+            NewChannelList -> "New list"
+            is SavedSel -> "Saved"
         }
 
     /** The channel list on screen follows [channelSort]: Recent always lists the latest first. */
@@ -1078,6 +1125,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val valid = when (val s = vodSelections[target]) {
             is GroupSel.Continue -> continueEntries(target).isNotEmpty()
             is GroupSel.Vod -> categories.any { it.id == s.id } && accessible(groupKey(target, s.name))
+            is SavedSel -> true
             else -> false
         }
         if (!valid) {
@@ -1158,6 +1206,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openPoster(poster: Poster) {
         openedPosterKey = poster.key
         when {
+            poster.saved != null -> openSaved(poster.saved)
             poster.movie != null -> openMovie(poster.movie)
             poster.series != null -> openSeries(poster.series)
             poster.entry != null -> openEntry(poster.entry)
@@ -1172,6 +1221,62 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             openMovie(Movie(entry.itemId, entry.title, entry.image, null, entry.extension, null), entry.categoryKey)
         }
+    }
+
+    private fun openSaved(saved: SavedTitle) {
+        if (saved.section == Section.Shows) {
+            openSeries(savedSeries(saved), categoryKey = saved.categoryKey)
+        } else {
+            openMovie(savedMovie(saved), saved.categoryKey)
+        }
+    }
+
+    private fun savedMovie(s: SavedTitle) = Movie(s.id, s.title, s.image, s.rating, s.extension, s.categoryId)
+
+    private fun savedSeries(s: SavedTitle) = Series(s.id, s.title, s.image, null, null, null, s.rating, s.categoryId)
+
+    fun isSaved(section: Section, id: String): Boolean = savedTitles.any { it.key == savedKey(section, id) }
+
+    fun toggleSavedMovie(target: Movie) = toggleSavedTitle(
+        SavedTitle(
+            section = Section.Movies,
+            id = target.id,
+            title = target.name,
+            image = target.poster,
+            rating = target.rating ?: movieInfo?.rating,
+            extension = target.extension,
+            categoryId = target.categoryId,
+            categoryKey = detailsCategoryKey,
+            savedAt = System.currentTimeMillis(),
+        ),
+    )
+
+    fun toggleSavedShow(target: Series) = toggleSavedTitle(
+        SavedTitle(
+            section = Section.Shows,
+            id = target.id,
+            title = target.name,
+            image = target.cover,
+            rating = target.rating ?: seriesInfo?.rating,
+            categoryId = target.categoryId,
+            categoryKey = detailsCategoryKey,
+            savedAt = System.currentTimeMillis(),
+        ),
+    )
+
+    private fun toggleSavedTitle(title: SavedTitle) {
+        val before = savedTitles
+        savedTitles = toggleSaved(before, title)
+        prefs.savedTitles = savedTitles
+        val removed = savedTitles.size < before.size
+        snack = Snack(if (removed) "Removed from Saved" else "Added to Saved", if (removed) "Undo" else null) {
+            savedTitles = before
+            prefs.savedTitles = before
+        }
+    }
+
+    fun removeSaved(title: SavedTitle) {
+        if (savedTitles.any { it.key == title.key }) toggleSavedTitle(title)
     }
 
     fun openMovie(target: Movie, categoryKey: String? = null) {
@@ -1432,6 +1537,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Section.Live -> emptyList()
     }
 
+    private fun savedOf(target: Section): List<SavedTitle> =
+        savedTitles.filter { it.section == target && it.categoryKey?.let(::accessible) ?: true }
+
     private fun entryAccessible(entry: WatchEntry): Boolean = entry.categoryKey?.let(::accessible) ?: true
 
     private fun categoryAccessible(target: Section, categoryId: String?): Boolean =
@@ -1469,6 +1577,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         entry = e,
     )
 
+    private fun savedPoster(s: SavedTitle) = Poster(
+        key = "saved:${s.key}",
+        title = s.title,
+        image = s.image,
+        rating = s.rating,
+        progress = if (s.section == Section.Movies) watched[WatchEntry.MOVIE_PREFIX + s.id]?.progress() else null,
+        saved = s,
+    )
+
     // endregion
 
     // region Groups, favorites, order and parental lock
@@ -1476,6 +1593,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Shows [target], which the app reopens in next time if [keep]: not a group passed on the way out of the app. */
     fun selectGroup(target: GroupSel, keep: Boolean = true) {
         if (reordering) return
+        if (target == NewChannelList) {
+            requestNewList()
+            return
+        }
         searching = false
         query = ""
         val key = lockKey(target)
@@ -1488,7 +1609,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Shows [target] as the remote rests on it in the group menu. A blocked group waits for OK and its PIN. */
     fun previewGroup(target: GroupSel) {
-        if (reordering || searching || target == activeSelection) return
+        if (reordering || searching || target == activeSelection || target == NewChannelList) return
         val key = lockKey(target)
         if (key != null && key in blocked && key != openedLockedGroup) return
         showGroup(target)
@@ -1501,6 +1622,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when (target) {
             is GroupSel.Vod -> showVodGroup(target.section, target)
             is GroupSel.Continue -> showVodGroup(target.section, target)
+            is SavedSel -> showVodGroup(target.section, target)
             else -> {
                 selection = target
                 recentAtOpen = recent
@@ -1580,6 +1702,58 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         favorites = if (existing != null) favorites - existing else favorites + FavoriteRef(channel.url, channel.name)
         prefs.favorites = favorites
         snack = Snack(if (existing != null) "Removed from favorites" else "Added to favorites")
+    }
+
+    fun listSize(name: String): Int = channelsOfList(name).size
+
+    /** Names of the viewer's lists that hold [channel]. */
+    fun listsOf(channel: Channel): List<String> = listsHolding(channelLists, channelListKey(channel))
+
+    fun requestNewList(channel: Channel? = null, show: Boolean = channel == null && screen == Screen.Browse) {
+        listNameRequest = ListNameRequest(channel, show)
+    }
+
+    fun cancelListName() {
+        listNameRequest = null
+    }
+
+    /** Makes the list [raw] names, or says why it can't. */
+    fun submitListName(raw: String): String? {
+        val request = listNameRequest ?: return null
+        listNameError(channelLists, raw)?.let { return it }
+        val name = cleanListName(raw)
+        listNameRequest = null
+        channelLists = createList(channelLists, name)
+        val channel = request.channel
+        if (channel != null) channelLists = addToList(channelLists, name, channelListKey(channel))
+        prefs.channelLists = channelLists
+        if (request.show) {
+            if (section != Section.Live) selectSection(Section.Live)
+            selectGroup(ChannelListSel(name))
+        }
+        snack = Snack(if (channel != null) "Added to “$name”" else "“$name” created")
+        return null
+    }
+
+    fun toggleInList(channel: Channel, name: String) {
+        val key = channelListKey(channel)
+        val inList = channelLists.firstOrNull { it.name == name }?.channels?.contains(key) ?: return
+        channelLists = if (inList) removeFromList(channelLists, name, key) else addToList(channelLists, name, key)
+        prefs.channelLists = channelLists
+        snack = Snack(if (inList) "Removed from “$name”" else "Added to “$name”")
+    }
+
+    /** Deletes the list, not its channels, which stay in the playlist. */
+    fun deleteChannelList(name: String) {
+        val before = channelLists
+        if (before.none { it.name == name }) return
+        channelLists = deleteList(before, name)
+        prefs.channelLists = channelLists
+        validateSelection()
+        snack = Snack("“$name” deleted", "Undo") {
+            channelLists = before
+            prefs.channelLists = before
+        }
     }
 
     fun chooseChannelSort(sort: ChannelSort) {
@@ -1793,6 +1967,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val gone = when (val s = selection) {
             is GroupSel.Named -> p != null && (s.name !in p.byGroup || !accessible(s.name))
             GroupSel.Recent -> p != null && recentChannels.isEmpty()
+            is ChannelListSel -> channelLists.none { it.name == s.name }
             else -> false
         }
         if (gone) {
@@ -1896,6 +2071,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         hidden = prefs.hiddenGroups
         blocked = prefs.blockedGroups
         favorites = prefs.favorites
+        channelLists = prefs.channelLists
+        savedTitles = prefs.savedTitles
         recent = prefs.recent
         recentBeforeLast = emptyList()
         recentSince = 0L
@@ -2542,6 +2719,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         value == "favorites" -> GroupSel.Favorites
         value == "recent" -> GroupSel.Recent
         value != null && value.startsWith("group:") -> GroupSel.Named(value.removePrefix("group:"))
+        value != null && value.startsWith("list:") -> ChannelListSel(value.removePrefix("list:"))
+            .takeIf { s -> prefs.channelLists.any { it.name == s.name } } ?: GroupSel.All
         else -> GroupSel.All
     }
 
@@ -2549,6 +2728,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         GroupSel.Favorites -> "favorites"
         GroupSel.Recent -> "recent"
         is GroupSel.Named -> "group:${selection.name}"
+        is ChannelListSel -> "list:${selection.name}"
         else -> "all"
     }
 

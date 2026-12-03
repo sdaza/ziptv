@@ -41,7 +41,15 @@ The screenshots use the test server in `.devtest/`, so the channels, posters and
 - **TV guide** from XMLTV: what's on now and next for each channel, and a full guide grid. The guide comes from the
   playlist or the Xtream server unless you set your own.
 - **Catch-up** for past programmes on channels whose provider keeps an archive.
-- **Movies and shows** from Xtream accounts, with details, seasons, episodes and Continue watching.
+- **Channel lists of your own**, such as Kids, next to Favorites, Recent and the groups in the menu. Choose **New
+  list** in the menu (or **Settings → Channel lists**) and name it; on a TV, OK opens the keyboard. To put a channel in
+  a list, hold OK on it (long-press on a phone) and choose **Add to “Kids”**, or use the list button beside the star
+  under the picture. A channel can be in several lists, and the same menu takes it out again. Hold OK on a list in the
+  menu to delete it; its channels stay in the playlist. Lists keep channels by group and name, so they survive a new
+  server address or password.
+- **Movies and shows** from Xtream accounts, with details, seasons, episodes and Continue watching. **Save** on a
+  movie's or show's details puts it in **Saved**, at the top of the Movies or Shows menu; select it again
+  (**Saved**), or hold OK on the poster in Saved, to take it off.
 - **Made for the remote** on Android TV and Google TV, and for touch on phones and tablets.
 - **Playback** with audio and subtitle tracks, zoom, a sleep timer, picture-in-picture from the player, background audio
   with media controls, and Chromecast. **Larger buffer for channels that stall**, in Settings, is off until you turn
@@ -50,8 +58,8 @@ The screenshots use the test server in `.devtest/`, so the channels, posters and
 - **Home theater** options: match the TV's refresh rate to the video, and send Dolby and DTS sound to an AV receiver
   or soundbar. Sound the device can't decode is decoded with FFmpeg. HDR channels switch the TV into HDR in full
   screen only, so browsing past one doesn't make the TV go dark for a moment.
-- **Backup** of favorites, channel order, groups and viewing progress (and, if you choose, the login) to a file you
-  can restore on another device.
+- **Backup** of favorites, channel lists, saved titles, channel order, groups and viewing progress (and, if you
+  choose, the login) to a file you can restore on another device.
 
 ## Install
 

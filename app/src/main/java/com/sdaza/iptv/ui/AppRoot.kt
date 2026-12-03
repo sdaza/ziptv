@@ -141,6 +141,9 @@ fun AppRoot(vm: MainViewModel) {
             vm.pinRequest?.let { request ->
                 PinDialog(request, onSubmit = vm::submitPin, onDismiss = vm::cancelPin)
             }
+            vm.listNameRequest?.let { request ->
+                ListNameDialog(request, onSubmit = vm::submitListName, onDismiss = vm::cancelListName)
+            }
         }
     }
 }

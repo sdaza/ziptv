@@ -102,6 +102,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -111,6 +112,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.sdaza.iptv.data.Channel
+import com.sdaza.iptv.data.MAX_LIST_NAME
 import com.sdaza.iptv.data.Move
 import com.sdaza.iptv.ui.theme.Palette
 import kotlinx.coroutines.delay
@@ -337,6 +339,68 @@ fun PinDialog(request: PinRequest, onSubmit: (String) -> Boolean, onDismiss: () 
             }
         },
         confirmButton = { TextButton(onClick = ::submit) { Text("OK") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+
+    LaunchedEffect(request) {
+        delay(150)
+        runCatching { focus.requestFocus() }
+    }
+}
+
+/** Names a new channel list. On TV the keyboard opens with the center button, as on the other text fields. */
+@Composable
+fun ListNameDialog(request: ListNameRequest, onSubmit: (String) -> String?, onDismiss: () -> Unit) {
+    var name by remember(request) { mutableStateOf("") }
+    var error by remember(request) { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    val createFocus = remember { FocusRequester() }
+
+    fun submit() {
+        error = onSubmit(name)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Palette.Raised,
+        title = { Text("New list", style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { v ->
+                        if (v.length <= MAX_LIST_NAME) {
+                            name = v
+                            error = null
+                        }
+                    },
+                    label = { Text("Name") },
+                    placeholder = { Text("Kids", color = Palette.TextMuted) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus)
+                        .keyboardOnCenter()
+                        // A text field keeps the remote's Down for its cursor; here it goes on to Create.
+                        .onPreviewKeyEvent { event ->
+                            val down = event.key == Key.DirectionDown && event.type == KeyEventType.KeyDown
+                            if (down) runCatching { createFocus.requestFocus() }
+                            down
+                        },
+                )
+                error?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = ::submit, modifier = Modifier.focusRequester(createFocus)) { Text("Create") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 

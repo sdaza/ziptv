@@ -398,6 +398,8 @@ private fun FocusInfo(vm: MainViewModel, focus: GuideFocus?, today: LocalDate, z
                     p.progress(clock),
                     Modifier
                         .padding(horizontal = 8.dp)
+                        // Measured after the times, it narrows where they leave less room, keeping them on one line.
+                        .weight(1f, fill = false)
                         .width(64.dp),
                 )
                 Text(

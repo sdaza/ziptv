@@ -301,7 +301,7 @@ private fun WideBrowse(vm: MainViewModel, start: StartFocus) {
                     },
                 )
                 // Providers' group names run long, and on TV the menu's text is larger.
-                .width(if (tv) 272.dp else 220.dp)
+                .width(if (tv) 300.dp else 220.dp)
                 .focusProperties {
                     // From the groups, the channel list beside them rather than whatever is level with the group.
                     exit = { direction ->
@@ -398,7 +398,7 @@ private fun RowScope.WideContent(
     Column(
         Modifier
             // On TV the group's name needs the room in the list's header.
-            .weight(if (tv) 0.7f else 0.85f)
+            .weight(if (tv) 0.76f else 0.85f)
             .fillMaxHeight()
             .then(if (tv) Modifier.padding(start = 20.dp) else Modifier.padding(12.dp)),
     ) {

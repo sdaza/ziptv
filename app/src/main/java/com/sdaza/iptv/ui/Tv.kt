@@ -123,9 +123,12 @@ fun TvFocus(content: @Composable () -> Unit) {
 private val TV_RIPPLE_COLOR = Color(0xFFA7BAE7)
 private val TV_RIPPLE = RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0.35f, hoveredAlpha = 0.08f, pressedAlpha = 0.45f)
 
-/** The edges of a TV picture can fall outside the screen; text and controls stay inside these. */
-val TV_SAFE_HORIZONTAL = 48.dp
-val TV_SAFE_VERTICAL = 27.dp
+/**
+ * The edges of a TV picture can fall outside the screen; text and controls stay inside these. Narrower than the 5%
+ * Android suggests: most TVs show the whole picture, and on those that much is an empty border.
+ */
+val TV_SAFE_HORIZONTAL = 24.dp
+val TV_SAFE_VERTICAL = 16.dp
 
 const val FOCUS_MS = 130
 

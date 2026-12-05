@@ -134,7 +134,6 @@ class MovePosition(val index: Int, val last: Int, val inGroup: Boolean)
 data class GroupItem(
     val selection: GroupSel,
     val title: String,
-    val count: Int?,
     val locked: Boolean,
     val groupKey: String? = null,
     /** The icon a channel list wears, an id of [LIST_ICONS]; null for the plain one. */
@@ -503,36 +502,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val groupItems: List<GroupItem> by derivedStateOf {
         when (val s = section) {
             Section.Live -> {
-                val p = playlist ?: return@derivedStateOf emptyList()
+                if (playlist == null) return@derivedStateOf emptyList()
                 buildList {
-                    add(GroupItem(GroupSel.Favorites, "Favorites", favoriteChannels.size, locked = false))
+                    add(GroupItem(GroupSel.Favorites, "Favorites", locked = false))
                     channelLists.forEach { list ->
-                        add(
-                            GroupItem(
-                                ChannelListSel(list.name), list.name, channelsOfList(list.name).size, false,
-                                listIcon = list.icon,
-                            ),
-                        )
+                        add(GroupItem(ChannelListSel(list.name), list.name, locked = false, listIcon = list.icon))
                     }
-                    add(GroupItem(NewChannelList, "New list", null, locked = false))
+                    add(GroupItem(NewChannelList, "New list", locked = false))
                     if (recentChannels.isNotEmpty()) {
-                        add(GroupItem(GroupSel.Recent, "Recent", recentChannels.size, locked = false))
+                        add(GroupItem(GroupSel.Recent, "Recent", locked = false))
                     }
-                    add(GroupItem(GroupSel.All, "All channels", visibleChannels.size, locked = false))
+                    add(GroupItem(GroupSel.All, "All channels", locked = false))
                     orderedGroups.forEach { g ->
                         if (g !in hidden) {
-                            add(GroupItem(GroupSel.Named(g), g, p.byGroup[g]?.size ?: 0, g in blocked, groupKey = g))
+                            add(GroupItem(GroupSel.Named(g), g, g in blocked, groupKey = g))
                         }
                     }
                 }
             }
             else -> buildList {
-                val resume = continueEntries(s)
-                if (resume.isNotEmpty()) add(GroupItem(GroupSel.Continue(s), "Continue watching", resume.size, locked = false))
-                add(GroupItem(SavedSel(s), "Saved", savedOf(s).size, locked = false))
+                if (continueEntries(s).isNotEmpty()) {
+                    add(GroupItem(GroupSel.Continue(s), "Continue watching", locked = false))
+                }
+                add(GroupItem(SavedSel(s), "Saved", locked = false))
                 orderedCategories[s].orEmpty().forEach { c ->
                     val key = groupKey(s, c.name)
-                    if (key !in hidden) add(GroupItem(GroupSel.Vod(s, c.id, c.name), c.name, null, key in blocked, groupKey = key))
+                    if (key !in hidden) {
+                        add(GroupItem(GroupSel.Vod(s, c.id, c.name), c.name, key in blocked, groupKey = key))
+                    }
                 }
             }
         }

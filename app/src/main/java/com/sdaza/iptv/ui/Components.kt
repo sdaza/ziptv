@@ -93,7 +93,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
@@ -126,8 +125,7 @@ import java.util.Date
 
 /**
  * The channel's logo, or where it has none or it won't load, the TV guide's icon for the channel ([guideLogo]). A logo
- * sits straight on the row; without one a tile names the channel. The tile stays empty while a logo loads, so the name
- * doesn't flash up first.
+ * sits straight on the row; without one a quiet tile holds its place, the channel's name being beside it.
  */
 @Composable
 fun ChannelLogo(channel: Channel, guideLogo: String?, modifier: Modifier = Modifier) {
@@ -153,30 +151,12 @@ fun ChannelLogo(channel: Channel, guideLogo: String?, modifier: Modifier = Modif
                     .padding(2.dp),
             )
         } else {
-            val label = remember(channel.name) { logoLabel(channel.name).uppercase() }
-            if (label.isEmpty()) {
-                Icon(
-                    Icons.Outlined.Tv,
-                    contentDescription = null,
-                    tint = Palette.TextSecondary.copy(alpha = 0.4f),
-                    modifier = Modifier.size(minOf(maxHeight * 0.55f, 24.dp)),
-                )
-            } else {
-                val tv = isTelevision()
-                Text(
-                    label,
-                    fontSize = if (tv) 13.sp else 12.sp,
-                    lineHeight = if (tv) 15.sp else 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.5.sp,
-                    color = Palette.TextSecondary,
-                    textAlign = TextAlign.Center,
-                    // In pixels: a tile 34dp tall, rounded to whole pixels, can measure just under 34dp.
-                    maxLines = if (constraints.maxHeight >= with(LocalDensity.current) { 34.dp.roundToPx() }) 2 else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 3.dp),
-                )
-            }
+            Icon(
+                Icons.Outlined.Tv,
+                contentDescription = null,
+                tint = Palette.TextSecondary.copy(alpha = 0.4f),
+                modifier = Modifier.size(minOf(maxHeight * 0.55f, 24.dp)),
+            )
         }
     }
 }
@@ -187,28 +167,6 @@ private val LogoHairline = Color.White.copy(alpha = 0.06f)
 /** The pictures to try for a channel, in order: its own logo, then the guide's icon. */
 fun logoSources(logo: String?, guideLogo: String?): List<String> =
     listOfNotNull(logo?.takeIf { it.isNotBlank() }, guideLogo?.takeIf { it.isNotBlank() }).distinct()
-
-/**
- * A channel's name as its logo tile shows it, without the country prefixes, quality tags and bracketed notes that
- * providers wrap names in: "UK: News 3 SD" is "News 3". Empty when nothing else is left.
- */
-fun logoLabel(name: String): String {
-    var s = labelEdges.replace(labelMarks.replace(labelBracketed.replace(name, " "), " "), "")
-    while (true) {
-        val next = labelEdges.replace(labelPrefix.replace(s, ""), "")
-        if (next == s) break
-        s = next
-    }
-    return labelEdges.replace(labelSpaces.replace(labelTags.replace(s, " "), " "), "")
-}
-
-// Escaped throughout: Android's regex engine is stricter than the JVM's the unit tests run on.
-private val labelBracketed = Regex("""\[[^\]]*\]|\([^)]*\)|\{[^}]*\}""")
-private val labelMarks = Regex("[\u1D00-\u1DBF\u2070-\u209F]+")
-private val labelPrefix = Regex("""^\p{Lu}{2,3}\s*(?:[|:]|[-–—]\s)\s*""")
-private val labelTags = Regex("""(?i)\b(?:sd|hd|fhd|uhd|qhd|4k|8k|hevc|h\.?26[45]|hdr|\d{3,4}p|\d{2}fps)\b\+?""")
-private val labelEdges = Regex("""^[\s|:\-–—·•#*=~_.]+|[\s|:\-–—·•#*=~_.]+$""")
-private val labelSpaces = Regex("""\s+""")
 
 @Composable
 fun ThinProgress(fraction: Float, modifier: Modifier = Modifier) {

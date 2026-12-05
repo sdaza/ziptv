@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -299,7 +300,8 @@ private fun WideBrowse(vm: MainViewModel, start: StartFocus) {
                         Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
                     },
                 )
-                .width(220.dp)
+                // Providers' group names run long, and on TV the menu's text is larger.
+                .width(if (tv) 272.dp else 220.dp)
                 .focusProperties {
                     // From the groups, the channel list beside them rather than whatever is level with the group.
                     exit = { direction ->
@@ -389,16 +391,28 @@ private fun RowScope.WideContent(
             .weight(1f)
             .fillMaxHeight(),
     ) {
-        BrowseTopBar(vm, onMenu = null, onGuide = if (tv) ({ guideOpen = true }) else null, search = false)
+        // On TV the clock sits above the picture, leaving the group's name room beside the buttons.
+        BrowseTopBar(vm, onMenu = null, clock = !tv, onGuide = if (tv) ({ guideOpen = true }) else null, search = false)
         ChannelList(vm, start, Modifier.weight(1f), preview = preview, entry = channelsEntry.takeIf { tv })
     }
     Column(
         Modifier
-            // On TV the list's header has the clock too, and the group's name needs the room.
+            // On TV the group's name needs the room in the list's header.
             .weight(if (tv) 0.7f else 0.85f)
             .fillMaxHeight()
-            .padding(start = if (tv) 20.dp else 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+            .then(if (tv) Modifier.padding(start = 20.dp) else Modifier.padding(12.dp)),
     ) {
+        if (tv) {
+            // As tall as the list's header, so the picture lines up with the channels.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                HeaderClock(vm.clock)
+            }
+        }
         if (vm.current != null) {
             PreviewPlayer(
                 vm,
@@ -833,7 +847,7 @@ private fun GroupRow(item: GroupItem, selected: Boolean, dragging: Boolean, pres
         GroupSel.Recent, is GroupSel.Continue -> Icons.Outlined.History
         else -> item.extraIcon
     }
-    MenuRow(icon, item.title, selected, dragging, press, locked = item.locked, count = item.count)
+    MenuRow(icon, item.title, selected, dragging, press, locked = item.locked)
 }
 
 @Composable
@@ -844,7 +858,6 @@ private fun MenuRow(
     dragging: Boolean,
     press: Modifier,
     locked: Boolean = false,
-    count: Int? = null,
 ) = SoftFocus {
     var focused by remember { mutableStateOf(false) }
     val quiet = if (focused) Palette.TextFocused else Palette.TextMuted
@@ -859,22 +872,30 @@ private fun MenuRow(
             .onFocusChanged { focused = it.hasFocus }
             .then(press)
             .then(if (selected) Modifier.selectedMark() else Modifier)
-            .padding(start = if (tv) 12.dp else 8.dp, end = if (tv) 16.dp else 12.dp, top = 11.dp, bottom = 11.dp),
+            .padding(
+                start = if (tv) 12.dp else 8.dp,
+                end = if (tv) 16.dp else 12.dp,
+                top = if (tv) 9.dp else 11.dp,
+                bottom = if (tv) 9.dp else 11.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(28.dp)) {
-            if (icon != null) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = if (selected) Palette.Accent else quiet,
-                    modifier = Modifier.size(18.dp),
-                )
+        // On TV a group's name, which has no icon, starts where the icons do: it needs the room.
+        if (icon != null || !tv) {
+            Box(Modifier.width(28.dp)) {
+                if (icon != null) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = if (selected) Palette.Accent else quiet,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
         Text(
             title,
-            style = MaterialTheme.typography.bodyMedium,
+            style = if (tv) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
             color = when {
                 selected -> Palette.TextPrimary
                 focused -> Palette.TextFocused
@@ -885,7 +906,8 @@ private fun MenuRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 8.dp),
+                .padding(end = 8.dp)
+                .then(if (tv && focused) Modifier.basicMarquee() else Modifier),
         )
         if (locked) {
             Icon(
@@ -894,10 +916,6 @@ private fun MenuRow(
                 tint = quiet,
                 modifier = Modifier.size(14.dp),
             )
-            Spacer(Modifier.width(6.dp))
-        }
-        count?.let {
-            Text(it.toString(), style = MaterialTheme.typography.labelSmall, color = quiet)
         }
         if (dragging && isTelevision()) {
             Spacer(Modifier.width(6.dp))
@@ -1058,15 +1076,7 @@ internal fun BrowseTopBar(
                         color = Palette.TextMuted,
                     )
                 }
-                if (clock) {
-                    val time = rememberTimeFormatter()
-                    Text(
-                        time(vm.clock),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Palette.TextSecondary,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
-                }
+                if (clock) HeaderClock(vm.clock, Modifier.padding(horizontal = 8.dp))
                 if (vm.canSortChannels) OrderButton(vm, Modifier.focusRequester(orderButton))
                 if (vm.section == Section.Live) {
                     IconButton(onClick = onGuide ?: vm::openGuide) {
@@ -1085,6 +1095,12 @@ internal fun BrowseTopBar(
             }
         }
     }
+}
+
+@Composable
+private fun HeaderClock(clock: Long, modifier: Modifier = Modifier) {
+    val time = rememberTimeFormatter()
+    Text(time(clock), style = MaterialTheme.typography.titleSmall, color = Palette.TextSecondary, modifier = modifier)
 }
 
 /** How channel lists are sorted; a list in its default order can also be put in an order of the viewer's own. */
@@ -1822,7 +1838,8 @@ internal fun ProgrammeInfo(vm: MainViewModel, modifier: Modifier) {
             Text(
                 channel.name,
                 style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
+                // On TV the column is narrow beside its two buttons.
+                maxLines = if (tv) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )

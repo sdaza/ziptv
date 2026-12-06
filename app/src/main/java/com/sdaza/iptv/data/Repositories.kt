@@ -1,6 +1,7 @@
 package com.sdaza.iptv.data
 
 import android.content.Context
+import android.os.Process
 import android.util.Xml
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,7 +34,7 @@ class PlaylistRepository(context: Context, private val http: OkHttpClient) {
     suspend fun clearCache() = withContext(Dispatchers.IO) { cache.delete() }
 
     /** Downloads and parses the channel list; the cached copy is only replaced if the new one has channels. */
-    suspend fun download(source: PlaylistSource): Playlist = withContext(Dispatchers.IO) {
+    suspend fun download(source: PlaylistSource): Playlist = inBackground {
         val playlist = when (source.type) {
             SourceType.M3U -> downloadM3u(source.playlistUrl, source)
             SourceType.XTREAM -> try {
@@ -131,7 +132,7 @@ class EpgRepository(context: Context, http: OkHttpClient) {
     private val db = EpgDatabase(context)
     private val http = http.newBuilder().readTimeout(3, TimeUnit.MINUTES).build()
 
-    suspend fun refresh(urls: List<String>, userAgent: String, playlist: Playlist): Int = withContext(Dispatchers.IO) {
+    suspend fun refresh(urls: List<String>, userAgent: String, playlist: Playlist): Int = inBackground {
         val wantedIds = playlist.channels.mapNotNullTo(HashSet()) { it.tvgId?.lowercase() }
         val wantedNames = HashSet<String>().apply {
             playlist.channels.forEach { ch ->
@@ -219,6 +220,20 @@ class EpgRepository(context: Context, http: OkHttpClient) {
         const val HOUR = 3_600_000L
         const val BUFFER = 1 shl 16
         const val MAX_ARCHIVE_DAYS = 7
+    }
+}
+
+/**
+ * Runs [block] on an IO thread at background priority: downloading and reading a whole playlist or guide shouldn't take
+ * the CPU from the screen and the video. [block] doesn't suspend, so the thread it lowers is the one it runs on.
+ */
+private suspend fun <T> inBackground(block: () -> T): T = withContext(Dispatchers.IO) {
+    val priority = Process.getThreadPriority(Process.myTid())
+    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+    try {
+        block()
+    } finally {
+        Process.setThreadPriority(priority)
     }
 }
 

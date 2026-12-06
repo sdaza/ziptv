@@ -892,7 +892,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (fresh == null) return false
         val previous = playlist
         markPlaylistUpdated()
-        val blockedNow = applyPlaylist(fresh)
+        // Most refreshes bring the channels already shown; showing them again would rebuild every list for nothing.
+        val unchanged = previous != null && withContext(Dispatchers.Default) { fresh.sameAs(previous) }
+        val blockedNow = if (unchanged) 0 else applyPlaylist(fresh)
         val summary = when {
             announce -> plural(fresh.channels.size, "channel")
             previous != null -> changeSummary(previous, fresh)

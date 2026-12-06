@@ -1,6 +1,8 @@
 package com.sdaza.iptv.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.BufferedReader
 import java.io.StringReader
@@ -58,5 +60,19 @@ class M3uWriterTest {
             assertEquals(expected.catchupType, actual.catchupType)
             assertEquals(expected.catchupSource, actual.catchupSource)
         }
+    }
+
+    @Test
+    fun cachedCopyIsTheSamePlaylistUntilAChannelChanges() {
+        val news = Channel(
+            0, 101, "News", "http://s/live/u/p/1.ts", "http://logo/1.png", "News", "news.id", null, null, null, 7, "xc",
+        )
+        val kids = Channel(1, 7, "Kids", "http://s/live/u/p/2.ts", null, "Kids", null, null, null, null)
+        val original = Playlist(listOf(news, kids), null, "Europe/Madrid")
+        val text = StringWriter().also { M3uWriter.write(original, it) }.toString()
+        val parsed = M3uParser.parse(BufferedReader(StringReader(text)), liveOnly = false)
+
+        assertTrue(parsed.sameAs(original))
+        assertFalse(parsed.sameAs(Playlist(listOf(news, kids.copy(logo = "http://logo/2.png")), null, "Europe/Madrid")))
     }
 }

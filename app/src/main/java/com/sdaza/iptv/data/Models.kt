@@ -40,6 +40,10 @@ class Playlist(val channels: List<Channel>, val epgUrl: String?, val serverTimeZ
     /** Channels added and removed compared with [old], matched by stream URL. */
     fun changesSince(old: Playlist): Pair<Int, Int> =
         channels.count { it.url !in old.byUrl } to old.channels.count { it.url !in byUrl }
+
+    /** The same channels, in the same order, with the same guide link and server zone as [other]. */
+    fun sameAs(other: Playlist): Boolean =
+        channels == other.channels && epgUrl == other.epgUrl && serverTimeZone == other.serverTimeZone
 }
 
 data class Programme(

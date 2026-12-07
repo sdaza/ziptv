@@ -185,6 +185,7 @@ private fun Screens(vm: MainViewModel, tv: Boolean, screenState: SaveableStateHo
                         Screen.Guide -> GuideScreen(vm)
                         Screen.Settings -> SettingsScreen(vm)
                         Screen.Groups -> GroupsScreen(vm)
+                        Screen.Changes -> ChangesScreen(vm)
                         Screen.MovieDetails -> MovieDetailsScreen(vm)
                         Screen.SeriesDetails -> SeriesDetailsScreen(vm)
                     }

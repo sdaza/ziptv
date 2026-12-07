@@ -72,6 +72,13 @@ class Prefs(context: Context) {
         get() = channelListsFromJson(sp.getString("channelLists", null))
         set(value) = sp.edit { putString("channelLists", channelListsToJson(value)) }
 
+    /** What the last channel update that changed anything brought. */
+    var playlistChanges: PlaylistChanges?
+        get() = playlistChangesFromJson(sp.getString("playlistChanges", null))
+        set(value) = sp.edit {
+            if (value == null) remove("playlistChanges") else putString("playlistChanges", playlistChangesToJson(value))
+        }
+
     /** Movies and shows saved from their details, latest first. */
     var savedTitles: List<SavedTitle>
         get() = runCatching {

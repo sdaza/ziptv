@@ -94,14 +94,4 @@ class OrderingTest {
         assertEquals(listOf("c", "d"), sortedByRank(listOf(channels[0], channels[2]), ranks).map { it.name })
         assertEquals(emptyList<Channel>(), sortedByRank(emptyList(), ranks))
     }
-
-    @Test
-    fun playlistChangesAreCountedByUrl() {
-        fun playlist(vararg urls: String) = Playlist(
-            urls.mapIndexed { i, url -> Channel(i, i + 1, "Channel $i", url, null, "News", null, null, null, null) },
-            epgUrl = null,
-        )
-        assertEquals(2 to 1, playlist("a", "b", "c", "d").changesSince(playlist("a", "b", "x")))
-        assertEquals(0 to 0, playlist("a", "b").changesSince(playlist("b", "a")))
-    }
 }

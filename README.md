@@ -38,6 +38,11 @@ The screenshots use the test server in `.devtest/`, so the channels, posters and
 - **Live TV** from an M3U/M3U8 link or an Xtream Codes account, with favorites, recently watched, search, channels
   in the provider's order, A–Z, the last watched first or an order of your own, and groups you can reorder, hide or
   block behind a PIN. Adult groups start blocked.
+- **Channel updates** leave your menu as you set it. When the provider changes its list, a message sums up what changed
+  in the groups you show, and groups it adds start hidden. **Settings → What changed** lists the last update: first the
+  channels added and removed in your groups, by name (OK opens the group); then new groups, each with a switch to show
+  it; renamed groups, which stay hidden or blocked if they were; and last, how many channels changed in groups you've
+  hidden or blocked. On a phone, **See** on the message opens the same list.
 - **TV guide** from XMLTV: what's on now and next for each channel, and a full guide grid. The guide comes from the
   playlist or the Xtream server unless you set your own.
 - **Catch-up** for past programmes on channels whose provider keeps an archive.

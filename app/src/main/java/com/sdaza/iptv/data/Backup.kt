@@ -14,7 +14,8 @@ class Backup internal constructor(val exportedAt: Long, internal val values: Map
 internal const val LOGIN_KEY = "source"
 
 /** Settings that describe what this phone has downloaded rather than the viewer's choices. */
-internal val DEVICE_KEYS = setOf("playlistUpdatedAt", "guideUpdatedAt", "cacheFormat", "guideFormat")
+internal val DEVICE_KEYS =
+    setOf("playlistUpdatedAt", "guideUpdatedAt", "cacheFormat", "guideFormat", "playlistChanges")
 
 private const val APP = "com.sdaza.iptv"
 private const val FORMAT = 1

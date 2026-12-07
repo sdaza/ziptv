@@ -45,6 +45,7 @@ import com.sdaza.iptv.data.MovieInfo
 import com.sdaza.iptv.data.Move
 import com.sdaza.iptv.data.NewChannelList
 import com.sdaza.iptv.data.Playlist
+import com.sdaza.iptv.data.PlaylistChanges
 import com.sdaza.iptv.data.PlaylistRepository
 import com.sdaza.iptv.data.PlaylistSource
 import com.sdaza.iptv.data.Prefs
@@ -61,6 +62,7 @@ import com.sdaza.iptv.data.addToList
 import com.sdaza.iptv.data.applyOrder
 import com.sdaza.iptv.data.archiveHolds
 import com.sdaza.iptv.data.catchupUrl
+import com.sdaza.iptv.data.changesBetween
 import com.sdaza.iptv.data.channelListKey
 import com.sdaza.iptv.data.cleanListName
 import com.sdaza.iptv.data.createList
@@ -107,7 +109,7 @@ import java.time.ZoneOffset
 import java.util.Date
 import java.util.concurrent.TimeUnit
 
-enum class Screen { Setup, Browse, Guide, Settings, Groups, MovieDetails, SeriesDetails }
+enum class Screen { Setup, Browse, Guide, Settings, Groups, Changes, MovieDetails, SeriesDetails }
 
 class PinRequest(val title: String, val create: Boolean, val onSuccess: () -> Unit)
 
@@ -229,6 +231,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var listNameRequest by mutableStateOf<ListNameRequest?>(null)
         private set
     var hasPin by mutableStateOf(prefs.hasPin)
+        private set
+    /** What the last channel update that changed anything brought, for Settings to list. */
+    var playlistChanges by mutableStateOf(prefs.playlistChanges)
         private set
     var playlistUpdatedAt by mutableLongStateOf(prefs.playlistUpdatedAt)
         private set
@@ -749,6 +754,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val firstSetup = source == null
             prefs.source = newSource
             source = newSource
+            playlistChanges = null
+            prefs.playlistChanges = null
             markPlaylistUpdated()
             prefs.guideUpdatedAt = 0
             guideUpdatedAt = 0
@@ -871,8 +878,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * True when the channels were downloaded. Quiet updates only speak up when channels came or went, or adult groups
-     * were blocked; [blockedBefore] are those just blocked in the saved channels, which this message would hide.
+     * True when the channels were downloaded. Quiet updates only speak up when channels came or went in the groups the
+     * viewer shows, new groups came, or adult groups were blocked; [blockedBefore] are those just blocked in the saved
+     * channels, which this message would hide.
      */
     private suspend fun updatePlaylist(announce: Boolean, blockedBefore: Int = 0): Boolean {
         val src = source ?: return false
@@ -892,26 +900,60 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (fresh == null) return false
         val previous = playlist
         markPlaylistUpdated()
-        // Most refreshes bring the channels already shown; showing them again would rebuild every list for nothing.
-        val unchanged = previous != null && withContext(Dispatchers.Default) { fresh.sameAs(previous) }
-        val blockedNow = if (unchanged) 0 else applyPlaylist(fresh)
-        val summary = when {
-            announce -> plural(fresh.channels.size, "channel")
-            previous != null -> changeSummary(previous, fresh)
-            else -> null
+        val (same, changes) = withContext(Dispatchers.Default) {
+            when {
+                previous == null -> false to null
+                // Most refreshes bring the channels already shown; showing them again would rebuild every list.
+                fresh.sameAs(previous) -> true to null
+                else -> false to changesBetween(previous, fresh, System.currentTimeMillis()).takeUnless { it.isEmpty }
+            }
         }
+        if (changes != null) placeNewGroups(changes)
+        val blockedNow = if (same) 0 else applyPlaylist(fresh)
+        if (changes != null) {
+            playlistChanges = changes
+            prefs.playlistChanges = changes
+        }
+        val summary = changes?.let { changesSummary(it, hidden, blocked) }
+            ?: plural(fresh.channels.size, "channel").takeIf { announce }
         if (summary != null || blockedNow > 0) {
-            snack = adultSnack(blockedBefore + blockedNow, lead = summary?.let { "Channels updated · $it" })
+            val message = adultSnack(blockedBefore + blockedNow, lead = summary?.let { "Channels updated · $it" })
+            snack = when {
+                message == null || changes == null || message.action != null -> message
+                else -> changesSnack(message.text)
+            }
         }
         return true
     }
 
-    private fun changeSummary(old: Playlist, new: Playlist): String? {
-        val (added, removed) = new.changesSince(old)
-        return listOfNotNull(
-            "$added new".takeIf { added > 0 },
-            "$removed removed".takeIf { removed > 0 },
-        ).joinToString(", ").ifEmpty { null }
+    /** New groups start hidden, to show from the list of changes; a renamed one stays hidden or blocked if it was. */
+    private fun placeNewGroups(changes: PlaylistChanges) {
+        val hide = changes.newGroups.map { it.group } + changes.renamed.filterValues { it in hidden }.keys
+        val block = changes.renamed.filterValues { it in blocked }.keys
+        if (hide.isNotEmpty()) {
+            hidden = hidden + hide
+            prefs.hiddenGroups = hidden
+        }
+        if (block.isNotEmpty()) {
+            blocked = blocked + block
+            prefs.blockedGroups = blocked
+        }
+    }
+
+    /** [text] about an update, with a way to the list of its changes: a button where one can be pressed, not on TV. */
+    private fun changesSnack(text: String): Snack =
+        if (getApplication<Application>().isTelevision()) {
+            Snack("$text · more in Settings")
+        } else {
+            Snack(text, "See") { open(Screen.Changes) }
+        }
+
+    /** Live TV on [group], from the list of what changed. */
+    fun openGroup(group: String) {
+        backStack.clear()
+        screen = Screen.Browse
+        if (section == Section.Live) returnToLive() else selectSection(Section.Live)
+        selectGroup(GroupSel.Named(group))
     }
 
     private suspend fun updateGuideIfStale() {
@@ -2131,6 +2173,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             playlists.clearCache()
             prefs.playlistUpdatedAt = 0
             prefs.guideUpdatedAt = 0
+            prefs.playlistChanges = null
         }
         source = prefs.source
         hidden = prefs.hiddenGroups
@@ -2143,6 +2186,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         recentSince = 0L
         recentAtOpen = recent
         hasPin = prefs.hasPin
+        playlistChanges = prefs.playlistChanges
         playlistUpdatedAt = prefs.playlistUpdatedAt
         guideUpdatedAt = prefs.guideUpdatedAt
         autoRefresh = prefs.autoRefresh

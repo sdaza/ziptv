@@ -37,10 +37,6 @@ class Playlist(val channels: List<Channel>, val epgUrl: String?, val serverTimeZ
     /** The longest archive any channel keeps, in days. */
     val catchupDays: Int = channels.maxOfOrNull { it.catchupDays } ?: 0
 
-    /** Channels added and removed compared with [old], matched by stream URL. */
-    fun changesSince(old: Playlist): Pair<Int, Int> =
-        channels.count { it.url !in old.byUrl } to old.channels.count { it.url !in byUrl }
-
     /** The same channels, in the same order, with the same guide link and server zone as [other]. */
     fun sameAs(other: Playlist): Boolean =
         channels == other.channels && epgUrl == other.epgUrl && serverTimeZone == other.serverTimeZone

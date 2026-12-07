@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SaveAlt
@@ -175,6 +176,15 @@ fun SettingsScreen(vm: MainViewModel) {
                     busy = vm.loadingPlaylist,
                     onClick = vm::refreshPlaylist,
                 )
+                vm.playlistChanges?.let { changes ->
+                    SettingRow(
+                        icon = Icons.Outlined.NewReleases,
+                        title = "What changed",
+                        subtitle = "${ago(changes.at)} · " +
+                            (changesSummary(changes, vm.hidden, vm.blocked) ?: "nothing in your groups"),
+                        onClick = { vm.open(Screen.Changes) },
+                    )
+                }
                 SettingRow(
                     icon = Icons.Outlined.Autorenew,
                     title = "Auto-refresh channels",
@@ -486,7 +496,7 @@ private fun subscriptionText(info: AccountInfo, now: Long): String {
 private fun date(time: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(time))
 
 @Composable
-private fun SettingRow(
+internal fun SettingRow(
     icon: ImageVector,
     title: String,
     subtitle: String? = null,

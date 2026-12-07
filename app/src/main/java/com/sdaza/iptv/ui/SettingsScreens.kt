@@ -176,15 +176,15 @@ fun SettingsScreen(vm: MainViewModel) {
                     busy = vm.loadingPlaylist,
                     onClick = vm::refreshPlaylist,
                 )
-                vm.playlistChanges?.let { changes ->
-                    SettingRow(
-                        icon = Icons.Outlined.NewReleases,
-                        title = "What changed",
-                        subtitle = "${ago(changes.at)} · " +
-                            (changesSummary(changes, vm.hidden, vm.blocked) ?: "nothing in your groups"),
-                        onClick = { vm.open(Screen.Changes) },
-                    )
-                }
+                SettingRow(
+                    icon = Icons.Outlined.NewReleases,
+                    title = "What changed",
+                    subtitle = vm.playlistChanges?.let { changes ->
+                        "${ago(changes.at)} · " +
+                            (changesSummary(changes, vm.hidden, vm.blocked) ?: "nothing in your groups")
+                    } ?: "Nothing yet: the next update that adds or removes channels shows here",
+                    onClick = { vm.open(Screen.Changes) },
+                )
                 SettingRow(
                     icon = Icons.Outlined.Autorenew,
                     title = "Auto-refresh channels",

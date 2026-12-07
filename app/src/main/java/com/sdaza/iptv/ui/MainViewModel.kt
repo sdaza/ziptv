@@ -914,8 +914,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             playlistChanges = changes
             prefs.playlistChanges = changes
         }
-        val summary = changes?.let { changesSummary(it, hidden, blocked) }
-            ?: plural(fresh.channels.size, "channel").takeIf { announce }
+        val summary = when {
+            changes != null -> changesSummary(changes, hidden, blocked)
+                ?: "nothing changed in your groups".takeIf { announce }
+            !announce -> null
+            previous == null -> plural(fresh.channels.size, "channel")
+            else -> "no channels added or removed"
+        }
         if (summary != null || blockedNow > 0) {
             val message = adultSnack(blockedBefore + blockedNow, lead = summary?.let { "Channels updated · $it" })
             snack = when {

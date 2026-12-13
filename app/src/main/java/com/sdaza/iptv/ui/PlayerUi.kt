@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.hardware.display.DisplayManager
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -208,8 +209,13 @@ fun CastButton(tv: TvPlayer, modifier: Modifier = Modifier) {
     if (!tv.canCast || isTelevision()) return
     AndroidView(
         factory = { context ->
-            MediaRouteButton(ContextThemeWrapper(context, androidx.mediarouter.R.style.Theme_MediaRouter)).apply {
-                CastButtonFactory.setUpMediaRouteButton(context.applicationContext, this)
+            try {
+                MediaRouteButton(ContextThemeWrapper(context, R.style.Theme_Iptv_Cast)).apply {
+                    CastButtonFactory.setUpMediaRouteButton(context.applicationContext, this)
+                }
+            } catch (_: IllegalArgumentException) {
+                // MediaRouter couldn't pick its colours; going without the button beats crashing the player.
+                View(context)
             }
         },
         modifier = modifier,

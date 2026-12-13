@@ -1639,36 +1639,40 @@ private fun ChannelRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = if (tv) 12.dp else 8.dp, vertical = if (tv) 3.dp else 0.dp)
+            .padding(horizontal = if (tv) 12.dp else 8.dp, vertical = if (tv) 2.dp else 0.dp)
             .dragBackground(dragging, if (playing) Palette.Selected else Color.Transparent, RowShape)
             .clip(RowShape)
             .onFocusChanged { focused = it.hasFocus }
             .then(press)
             .then(if (playing) Modifier.selectedMark() else Modifier)
             .padding(
-                start = if (tv) 18.dp else 12.dp,
-                end = if (tv) 16.dp else 8.dp,
-                top = if (tv) 14.dp else 8.dp,
-                bottom = if (tv) 14.dp else 8.dp,
+                start = if (tv) 16.dp else 12.dp,
+                end = if (tv) 14.dp else 8.dp,
+                top = if (tv) 9.dp else 8.dp,
+                bottom = if (tv) 9.dp else 8.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ChannelLogo(
             channel,
             guideLogo,
-            Modifier.size(width = if (tv) 72.dp else 56.dp, height = if (tv) 44.dp else 40.dp),
+            Modifier.size(width = if (tv) 62.dp else 56.dp, height = if (tv) 38.dp else 40.dp),
         )
-        Spacer(Modifier.width(if (tv) 18.dp else 12.dp))
+        Spacer(Modifier.width(if (tv) 14.dp else 12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     channel.name,
-                    style = MaterialTheme.typography.bodyLarge,
+                    // A notch smaller on TV so more channels fit, and a name too long for the row scrolls
+                    // while it's focused instead of being cut off.
+                    style = if (tv) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                     fontWeight = if (tv) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (playing || focused) Palette.TextPrimary else Palette.TextPrimary.copy(alpha = 0.92f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .then(if (tv && focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
                 )
                 if (favorite) {
                     Spacer(Modifier.width(8.dp))
@@ -1681,15 +1685,17 @@ private fun ChannelRow(
                 }
             }
             if (now != null) {
-                Spacer(Modifier.height(if (tv) 4.dp else 0.dp))
+                Spacer(Modifier.height(if (tv) 2.dp else 0.dp))
                 Text(
                     now.title,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = if (tv) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodySmall,
+                    fontWeight = if (tv) FontWeight.Normal else null,
                     color = if (focused) Palette.TextFocused else Palette.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = if (tv && focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
                 )
-                Spacer(Modifier.height(if (tv) 8.dp else 5.dp))
+                Spacer(Modifier.height(if (tv) 6.dp else 5.dp))
                 ThinProgress(now.progress(clock), Modifier.fillMaxWidth(if (tv) 0.45f else 0.6f))
             }
         }

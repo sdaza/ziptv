@@ -241,6 +241,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var autoRefresh by mutableStateOf(prefs.autoRefresh)
         private set
+    var autoRefreshGuide by mutableStateOf(prefs.autoRefreshGuide)
+        private set
     var backgroundAudio by mutableStateOf(prefs.backgroundAudio)
         private set
     var audioPassthrough by mutableStateOf(prefs.audioPassthrough)
@@ -786,6 +788,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.autoRefresh = autoRefresh
     }
 
+    fun toggleAutoRefreshGuide() {
+        autoRefreshGuide = !autoRefreshGuide
+        prefs.autoRefreshGuide = autoRefreshGuide
+    }
+
     fun toggleBackgroundAudio() {
         backgroundAudio = !backgroundAudio
         prefs.backgroundAudio = backgroundAudio
@@ -869,6 +876,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val outdated = prefs.cacheFormat < CACHE_FORMAT
         val keepSaved = cached != null && !autoRefresh && !outdated
+        // The saved channels are already on screen: let the picture start before the downloads take the CPU and network.
+        if (cached != null && !outdated && (autoRefresh || autoRefreshGuide)) delay(STARTUP_REFRESH_DELAY_MS)
         val downloaded = !keepSaved && updatePlaylist(announce = false, blockedBefore = blockedNow)
         if (cached == null) resumeLastChannel()
         when {
@@ -961,9 +970,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         selectGroup(GroupSel.Named(group))
     }
 
+    /** A guide in an old format, or none yet, is always updated; an old one only if Auto-refresh TV guide is on. */
     private suspend fun updateGuideIfStale() {
-        val outdated = prefs.guideFormat < GUIDE_FORMAT
-        if (outdated || System.currentTimeMillis() - guideUpdatedAt > GUIDE_MAX_AGE) updateGuide(announce = false)
+        val outdated = prefs.guideFormat < GUIDE_FORMAT || guideUpdatedAt == 0L
+        val stale = System.currentTimeMillis() - guideUpdatedAt > GUIDE_MAX_AGE
+        if (outdated || (autoRefreshGuide && stale)) updateGuide(announce = false)
     }
 
     private suspend fun updateGuide(announce: Boolean) {
@@ -2195,6 +2206,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         playlistUpdatedAt = prefs.playlistUpdatedAt
         guideUpdatedAt = prefs.guideUpdatedAt
         autoRefresh = prefs.autoRefresh
+        autoRefreshGuide = prefs.autoRefreshGuide
         backgroundAudio = prefs.backgroundAudio
         audioPassthrough = prefs.audioPassthrough
         tv.setPassthrough(audioPassthrough)
@@ -2395,7 +2407,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             liveInPlayer -> resumeLive()
         }
         val due = SystemClock.elapsedRealtime() - lastPlaylistCheck > REOPEN_REFRESH_MS
-        if (autoRefresh && playlist != null && due) refreshChannels()
+        if (playlist != null && due) {
+            when {
+                autoRefresh -> refreshChannels()
+                autoRefreshGuide -> viewModelScope.launch { updateGuideIfStale() }
+            }
+        }
     }
 
     fun onAppStop(screenOff: Boolean) {
@@ -2848,6 +2865,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val REOPEN_REFRESH_MS = 5 * 60_000L
+        const val STARTUP_REFRESH_DELAY_MS = 4_000L
         const val GUIDE_MAX_AGE = 12 * 3_600_000L
         const val TICK_MS = 30_000L
         const val SAVE_PROGRESS_MS = 10_000L

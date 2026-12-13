@@ -41,6 +41,9 @@ for c, (cat_name, region, kind) in enumerate(live_categories, start=1):
     for n in range(250):
         suffix = random.choice(["HD", "FHD", "4K", "SD", ""])
         name = f"{region}: {kind} {n + 1} {suffix}".strip()
+        if c == 1 and n == 4:
+            # One name too long for the channel list, to test that it scrolls while focused.
+            name = f"{region}: {kind} 5 Live Coverage and Extended Regional Programming HD"
         if stream_id % 3 == 0:
             logo = ""
         elif stream_id % 10 == 6:

@@ -207,6 +207,17 @@ fun SettingsScreen(vm: MainViewModel) {
                     busy = vm.loadingGuide,
                     onClick = vm::refreshGuide,
                 )
+                SettingRow(
+                    icon = Icons.Outlined.Autorenew,
+                    title = "Auto-refresh TV guide",
+                    subtitle = if (vm.autoRefreshGuide) {
+                        "When you open the app and the guide is over 12 hours old"
+                    } else {
+                        "Only when you choose Refresh TV guide: opens faster"
+                    },
+                    onClick = vm::toggleAutoRefreshGuide,
+                    trailing = { Switch(checked = vm.autoRefreshGuide, onCheckedChange = { vm.toggleAutoRefreshGuide() }) },
+                )
 
                 SectionLabel("Playback")
                 SettingRow(

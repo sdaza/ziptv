@@ -200,6 +200,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoRefresh", true)
         set(value) = sp.edit { putBoolean("autoRefresh", value) }
 
+    /** Opening the app updates a TV guide that's over half a day old; off, only Refresh TV guide does. */
+    var autoRefreshGuide: Boolean
+        get() = sp.getBoolean("autoRefreshGuide", true)
+        set(value) = sp.edit { putBoolean("autoRefreshGuide", value) }
 
     var backgroundAudio: Boolean
         get() = sp.getBoolean("backgroundAudio", false)

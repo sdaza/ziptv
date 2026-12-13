@@ -166,6 +166,19 @@ class M3uParserTest {
     }
 
     @Test
+    fun readsAttributesWithOddSpacingAndCase() {
+        val attrs = M3uParser.parseExtInf(
+            """#EXTINF:-1 TVG-ID = " cnn.us "  group-title="News"junk tvg-logo="" lone key2="a=b" broken="open,Name"""
+        ).attrs
+        assertEquals("cnn.us", attrs["tvg-id"])
+        assertEquals("News", attrs["group-title"])
+        assertEquals("", attrs["tvg-logo"])
+        assertEquals("a=b", attrs["key2"])
+        assertNull(attrs["lone"])
+        assertNull(attrs["broken"])
+    }
+
+    @Test
     fun buildsXtreamUrls() {
         val source = PlaylistSource(
             type = SourceType.XTREAM,

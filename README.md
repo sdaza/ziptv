@@ -11,13 +11,14 @@ ziptv doesn't come with any channels. You need a playlist from an IPTV provider.
 ## Screenshots
 
 On a TV: channels with a live preview, the TV guide, the player and movies. The group menu stays on the left. Live TV
-lists the group's channels in the middle, each with what's on now, and the picture of the channel that's on at the
+lists the group's channels in the middle, each with what's on now (a name too long for its row scrolls while you're on
+it), and the picture of the channel that's on at the
 right, with its programme, the time, a short description and what's next. Pick a channel to watch it there, and select
 the picture for full screen. The guide button opens the programme grid, and pressing it again, or Back, returns to the
 channels.
 
 <p align="center">
-  <img src="docs/screenshots/tv-channels.jpg" width="49%" alt="The group's channels with what's on, and the picture">
+  <img src="docs/screenshots/tv-channels.jpg" width="49%" alt="The group's channels with what's on, a long name scrolling, and the picture">
   <img src="docs/screenshots/tv-guide.jpg" width="49%" alt="The TV guide, opened with the guide button">
   <img src="docs/screenshots/tv-player.jpg" width="49%" alt="The player, showing the programme and what's next">
   <img src="docs/screenshots/tv-movies.jpg" width="49%" alt="Movies, with posters and ratings">
@@ -44,7 +45,9 @@ The screenshots use the test server in `.devtest/`, so the channels, posters and
   it; renamed groups, which stay hidden or blocked if they were; and last, how many channels changed in groups you've
   hidden or blocked. On a phone, **See** on the message opens the same list.
 - **TV guide** from XMLTV: what's on now and next for each channel, and a full guide grid. The guide comes from the
-  playlist or the Xtream server unless you set your own.
+  playlist or the Xtream server unless you set your own. Opening the app shows the saved channels and guide at once,
+  then updates them a few seconds later; **Auto-refresh channels** and **Auto-refresh TV guide**, in Settings, turn
+  that off for a faster start (**Refresh channels** and **Refresh TV guide** update them when you choose).
 - **Catch-up** for past programmes on channels whose provider keeps an archive.
 - **Channel lists of your own**, such as Kids, next to Favorites, Recent and the groups in the menu. Choose **New
   list** in the menu (or **Settings → Channel lists**) and name it; on a TV, OK opens the keyboard. To put a channel in

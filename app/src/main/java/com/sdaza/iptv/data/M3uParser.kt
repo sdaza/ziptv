@@ -5,8 +5,6 @@ import java.net.URLDecoder
 
 object M3uParser {
 
-    private val attributeRegex = Regex("""([A-Za-z0-9_-]+)\s*=\s*"([^"]*)"""")
-
     fun parse(reader: BufferedReader, liveOnly: Boolean = true): Playlist {
         var epgUrl: String? = null
         var serverTimeZone: String? = null
@@ -115,7 +113,7 @@ object M3uParser {
                 ?: keys.firstNotNullOfOrNull { header[it]?.takeIf(String::isNotBlank) }
         val type = value("catchup", "catchup-type")?.lowercase()
         val source = value("catchup-source")
-        if (type in setOf("0", "false", "none", "disabled", "vod")) return null
+        if (type != null && type in OFF_CATCHUP) return null
         val days = value("catchup-days", "timeshift", "tvg-rec")?.toDoubleOrNull()?.toInt()
             ?: if (type != null || source != null) DEFAULT_CATCHUP_DAYS else return null
         if (days <= 0) return null
@@ -123,6 +121,7 @@ object M3uParser {
     }
 
     private const val DEFAULT_CATCHUP_DAYS = 3
+    private val OFF_CATCHUP = setOf("0", "false", "none", "disabled", "vod")
 
     internal data class ExtInf(val attrs: Map<String, String>, val title: String)
 
@@ -145,18 +144,47 @@ object M3uParser {
         return ExtInf(attributes(attrPart), title)
     }
 
+    /**
+     * `key="value"` pairs, keys lowercased and values trimmed. By hand rather than with a regex: a channel list has
+     * tens of thousands of these lines, and it's read every time the app opens.
+     */
     private fun attributes(text: String): Map<String, String> {
         val map = HashMap<String, String>()
-        attributeRegex.findAll(text).forEach { match ->
-            map[match.groupValues[1].lowercase()] = match.groupValues[2].trim()
+        val n = text.length
+        var i = 0
+        while (i < n) {
+            if (!isKeyChar(text[i])) {
+                i++
+                continue
+            }
+            var end = i
+            while (end < n && isKeyChar(text[end])) end++
+            var p = end
+            while (p < n && isSpace(text[p])) p++
+            if (p < n && text[p] == '=') {
+                p++
+                while (p < n && isSpace(text[p])) p++
+                if (p < n && text[p] == '"') {
+                    val close = text.indexOf('"', p + 1)
+                    if (close >= 0) {
+                        map[text.substring(i, end).lowercase()] = text.substring(p + 1, close).trim()
+                        i = close + 1
+                        continue
+                    }
+                }
+            }
+            i = end
         }
         return map
     }
 
-    private fun isVod(url: String): Boolean {
-        val u = url.lowercase()
-        return "/movie/" in u || "/series/" in u
-    }
+    /** What a regex's `\s` matches. */
+    private fun isSpace(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r'
+
+    private fun isKeyChar(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' || c == '-'
+
+    private fun isVod(url: String): Boolean =
+        url.contains("/movie/", ignoreCase = true) || url.contains("/series/", ignoreCase = true)
 
     private fun decode(value: String): String =
         runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)

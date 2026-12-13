@@ -456,7 +456,7 @@ fun PipPlayer(vm: MainViewModel) {
         }
         if (nameShown && channel != null) {
             Text(
-                channel.name,
+                channel.label(),
                 Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
@@ -517,7 +517,7 @@ fun MiniPlayer(vm: MainViewModel, modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(channel.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(channel.label(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val error = tv.error
                 val detail = error ?: tv.castDevice?.let { "Playing on $it" } ?: vm.nowFor(channel)?.title
                 if (detail != null) {
@@ -907,7 +907,7 @@ private fun FullscreenOverlay(
                 ) {
                     Icon(Icons.Filled.SwapHoriz, contentDescription = "Previous channel", tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(previous.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(previous.label(), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -965,7 +965,7 @@ private fun FullscreenOverlay(
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        channel.name,
+                        channel.label(),
                         style = MaterialTheme.typography.titleLarge,
                         color = Color.White,
                         maxLines = 1,

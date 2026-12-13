@@ -243,6 +243,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var autoRefreshGuide by mutableStateOf(prefs.autoRefreshGuide)
         private set
+    var shortNames by mutableStateOf(prefs.shortNames)
+        private set
     var backgroundAudio by mutableStateOf(prefs.backgroundAudio)
         private set
     var audioPassthrough by mutableStateOf(prefs.audioPassthrough)
@@ -473,7 +475,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Where each channel comes in the whole playlist sorted by name, by [Channel.index]. */
-    private val channelNameRanks: IntArray by derivedStateOf { nameRanks(playlist?.channels.orEmpty()) { it.name } }
+    private val channelNameRanks: IntArray by derivedStateOf { nameRanks(playlist?.channels.orEmpty()) { nameOf(it) } }
 
     /** Addresses of the channels watched lately, latest first, as [recentAtOpen] has them. */
     private val lastWatchedOrder: List<String> by derivedStateOf {
@@ -787,6 +789,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         autoRefresh = !autoRefresh
         prefs.autoRefresh = autoRefresh
     }
+
+    fun toggleShortNames() {
+        shortNames = !shortNames
+        prefs.shortNames = shortNames
+    }
+
+    /** How [channel] is called on screen: without the tag its group starts with, unless that's turned off. */
+    fun nameOf(channel: Channel): String = if (shortNames) channel.shortName else channel.name
 
     fun toggleAutoRefreshGuide() {
         autoRefreshGuide = !autoRefreshGuide
@@ -2207,6 +2217,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         guideUpdatedAt = prefs.guideUpdatedAt
         autoRefresh = prefs.autoRefresh
         autoRefreshGuide = prefs.autoRefreshGuide
+        shortNames = prefs.shortNames
         backgroundAudio = prefs.backgroundAudio
         audioPassthrough = prefs.audioPassthrough
         tv.setPassthrough(audioPassthrough)
@@ -2566,7 +2577,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val showing = MediaMetadata.Builder()
         when {
             vod != null -> showing.setTitle(vod.title).setArtist(vod.subtitle).setArtworkUri(vod.image?.let(Uri::parse))
-            channel != null -> showing.setTitle(channel.name)
+            channel != null -> showing.setTitle(nameOf(channel))
                 .setArtist(currentGuide.firstOrNull { it.start <= clock && it.stop > clock }?.title)
                 .setArtworkUri(channel.logo?.let(Uri::parse))
         }
@@ -2617,14 +2628,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val begin = if (needsServerZone(channel)) wanted - Math.floorMod(wanted, MINUTE_MS) else wanted
             val url = catchupUrl(channel, begin, programme.stop, System.currentTimeMillis(), zone)
             if (url == null) {
-                snack = Snack("${channel.name} can't be watched back")
+                snack = Snack("${nameOf(channel)} can't be watched back")
                 return@launch
             }
             startVod(
                 VodPlayback(
                     key = catchupKey(channel, programme),
                     title = programme.title,
-                    subtitle = "${channel.name} · ${programmeTime(programme)}",
+                    subtitle = "${nameOf(channel)} · ${programmeTime(programme)}",
                     image = channel.logo,
                     stream = Stream(url, channel.userAgent, channel.referrer, live = false),
                     extension = "ts",
@@ -2717,7 +2728,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         vodNow = now.copy(
             key = catchupKey(channel, next),
             title = next.title,
-            subtitle = "${channel.name} · ${programmeTime(next)}",
+            subtitle = "${nameOf(channel)} · ${programmeTime(next)}",
             programme = next,
             offsetMs = now.offsetMs - (next.start - programme.start),
         )

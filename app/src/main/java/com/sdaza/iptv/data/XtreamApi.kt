@@ -136,7 +136,7 @@ internal fun buildLivePlaylist(
             catchupType = "xc".takeIf { s.archiveDays > 0 },
         )
     }
-    return Playlist(channels, null, timeZone)
+    return Playlist(withShortNames(channels), null, timeZone)
 }
 
 internal fun parseAccount(reader: Reader): XtreamAccount {

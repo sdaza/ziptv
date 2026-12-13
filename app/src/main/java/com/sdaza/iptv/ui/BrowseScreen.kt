@@ -1489,7 +1489,7 @@ private fun ReorderList(vm: MainViewModel, modifier: Modifier, contentPadding: P
                         ChannelLogo(channel, vm.guideLogo(channel), Modifier.size(width = 48.dp, height = 34.dp))
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            channel.name,
+                            channel.label(),
                             style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1662,7 +1662,7 @@ private fun ChannelRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    channel.name,
+                    channel.label(),
                     // A notch smaller on TV so more channels fit, and a name too long for the row scrolls
                     // while it's focused instead of being cut off.
                     style = if (tv) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
@@ -1842,7 +1842,7 @@ internal fun ProgrammeInfo(vm: MainViewModel, modifier: Modifier) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                channel.name,
+                channel.label(),
                 style = MaterialTheme.typography.titleMedium,
                 // On TV the column is narrow beside its two buttons.
                 maxLines = if (tv) 2 else 1,

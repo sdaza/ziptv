@@ -98,7 +98,7 @@ object M3uParser {
             referrer = null
         }
 
-        return Playlist(channels, epgUrl?.takeIf { it.isNotBlank() }, serverTimeZone)
+        return Playlist(withShortNames(channels), epgUrl?.takeIf { it.isNotBlank() }, serverTimeZone)
     }
 
     /** The cache's note of the Xtream server's time zone; not something providers write. */

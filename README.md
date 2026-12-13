@@ -48,6 +48,9 @@ The screenshots use the test server in `.devtest/`, so the channels, posters and
   playlist or the Xtream server unless you set your own. Opening the app shows the saved channels and guide at once,
   then updates them a few seconds later; **Auto-refresh channels** and **Auto-refresh TV guide**, in Settings, turn
   that off for a faster start (**Refresh channels** and **Refresh TV guide** update them when you choose).
+- **Shorter channel names**: when most channels in a group start with the same tag or the group's own name, such as
+  “UK: News 3” or “La Liga 05: …” in “LIVE | LA LIGA SHOW”, the list shows the name without it. **Shorter channel
+  names**, in Settings, turns that off to show names as the provider wrote them.
 - **Catch-up** for past programmes on channels whose provider keeps an archive.
 - **Channel lists of your own**, such as Kids, next to Favorites, Recent and the groups in the menu. Choose **New
   list** in the menu (or **Settings → Channel lists**) and name it; on a TV, OK opens the keyboard. To put a channel in

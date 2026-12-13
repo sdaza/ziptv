@@ -200,6 +200,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoRefresh", true)
         set(value) = sp.edit { putBoolean("autoRefresh", value) }
 
+    /** Channel names show without the tag their whole group starts with, like the `UK:` of `UK: News 3`. */
+    var shortNames: Boolean
+        get() = sp.getBoolean("shortNames", true)
+        set(value) = sp.edit { putBoolean("shortNames", value) }
+
     /** Opening the app updates a TV guide that's over half a day old; off, only Refresh TV guide does. */
     var autoRefreshGuide: Boolean
         get() = sp.getBoolean("autoRefreshGuide", true)

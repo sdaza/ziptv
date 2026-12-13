@@ -361,7 +361,7 @@ private fun FocusInfo(vm: MainViewModel, focus: GuideFocus?, today: LocalDate, z
             .padding(top = 4.dp),
     ) {
         Text(
-            channel.name,
+            channel.label(),
             style = MaterialTheme.typography.labelMedium,
             color = Palette.TextSecondary,
             maxLines = 1,
@@ -754,7 +754,7 @@ private fun ChannelCell(
         ChannelLogo(channel, guideLogo, Modifier.size(width = 48.dp, height = 34.dp))
         Spacer(Modifier.width(8.dp))
         Text(
-            channel.name,
+            channel.label(),
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -1021,7 +1021,7 @@ private fun ProgrammeSheet(vm: MainViewModel, pick: GuidePick, onDismiss: () -> 
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        channel.name,
+                        channel.label(),
                         style = MaterialTheme.typography.labelLarge,
                         color = Palette.TextSecondary,
                         maxLines = 1,

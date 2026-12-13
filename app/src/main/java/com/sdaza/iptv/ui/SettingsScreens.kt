@@ -218,6 +218,17 @@ fun SettingsScreen(vm: MainViewModel) {
                     onClick = vm::toggleAutoRefreshGuide,
                     trailing = { Switch(checked = vm.autoRefreshGuide, onCheckedChange = { vm.toggleAutoRefreshGuide() }) },
                 )
+                SettingRow(
+                    icon = Icons.Outlined.LiveTv,
+                    title = "Shorter channel names",
+                    subtitle = if (vm.shortNames) {
+                        "Leaves out the tag a group's channels all start with: “UK: News 3” shows as “News 3”"
+                    } else {
+                        "Names show as the provider wrote them"
+                    },
+                    onClick = vm::toggleShortNames,
+                    trailing = { Switch(checked = vm.shortNames, onCheckedChange = { vm.toggleShortNames() }) },
+                )
 
                 SectionLabel("Playback")
                 SettingRow(

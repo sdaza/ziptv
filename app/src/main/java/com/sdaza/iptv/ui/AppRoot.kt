@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -57,6 +58,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sdaza.iptv.data.Channel
 import com.sdaza.iptv.ui.theme.Palette
 import kotlinx.coroutines.delay
 
@@ -113,7 +115,7 @@ fun AppRoot(vm: MainViewModel) {
                 .onFocusChanged { focused = it.hasFocus }
                 .then(if (tv) Modifier.onKeyEvent(mediaKeys::onKeyEvent) else Modifier),
         ) {
-            CompositionLocalProvider(LocalBarAnchor provides barAnchor) {
+            CompositionLocalProvider(LocalBarAnchor provides barAnchor, LocalShortNames provides vm.shortNames) {
                 Screens(vm, tv, screenState)
             }
             val barTop = barAnchor.top
@@ -242,6 +244,14 @@ class BarAnchor {
 }
 
 val LocalBarAnchor = staticCompositionLocalOf { BarAnchor() }
+
+/** Whether channel names show without the tag their group starts with; see [Channel.shortName]. */
+val LocalShortNames = staticCompositionLocalOf { true }
+
+/** How a channel is called on screen. */
+@Composable
+@ReadOnlyComposable
+fun Channel.label(): String = if (LocalShortNames.current) shortName else name
 
 /** Marks a bar along the bottom of a phone's screen, for messages to come up above it. */
 @Composable

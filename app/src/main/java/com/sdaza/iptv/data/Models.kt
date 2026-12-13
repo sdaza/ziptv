@@ -22,6 +22,8 @@ data class Channel(
     val catchupType: String? = null,
     /** The provider's archive URL template, for the `default` and `append` types. */
     val catchupSource: String? = null,
+    /** [name] without the tag its whole group starts with (`UK: News 3` is `News 3`); the same when there's none. */
+    val shortName: String = name,
 )
 
 /** [serverTimeZone] is the Xtream server's own zone, which its archive URLs are written in. */

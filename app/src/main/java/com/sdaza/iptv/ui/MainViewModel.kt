@@ -57,6 +57,7 @@ import com.sdaza.iptv.data.Series
 import com.sdaza.iptv.data.SeriesInfo
 import com.sdaza.iptv.data.SourceType
 import com.sdaza.iptv.data.VodRepository
+import com.sdaza.iptv.data.VodSort
 import com.sdaza.iptv.data.WatchEntry
 import com.sdaza.iptv.data.addToList
 import com.sdaza.iptv.data.applyOrder
@@ -85,6 +86,7 @@ import com.sdaza.iptv.data.savedKey
 import com.sdaza.iptv.data.setListIcon
 import com.sdaza.iptv.data.sortedByName
 import com.sdaza.iptv.data.sortedByRank
+import com.sdaza.iptv.data.sortedVod
 import com.sdaza.iptv.data.target
 import com.sdaza.iptv.data.toggleSaved
 import com.sdaza.iptv.data.xtreamLogin
@@ -271,6 +273,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var categoryOrder by mutableStateOf(prefs.categoryOrder)
     private var channelOrder by mutableStateOf(prefs.channelOrder)
     var channelSort by mutableStateOf(prefs.channelSort)
+        private set
+    var vodSort by mutableStateOf(prefs.vodSort)
         private set
     private var watched by mutableStateOf(prefs.watched)
     private var recent by mutableStateOf(prefs.recent)
@@ -566,19 +570,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val list = when {
             s == Section.Live -> emptyList()
             searching && (q.isEmpty() || vodCategories[s] == null) -> emptyList()
-            searching && s == Section.Movies -> allMovies.orEmpty()
-                .filter { it.name.contains(q, ignoreCase = true) && categoryAccessible(s, it.categoryId) }
-                .map(::moviePoster)
-            searching -> allShows.orEmpty()
-                .filter { it.name.contains(q, ignoreCase = true) && categoryAccessible(s, it.categoryId) }
-                .map(::seriesPoster)
+            searching && s == Section.Movies -> sortedPosters(
+                allMovies.orEmpty()
+                    .filter { it.name.contains(q, ignoreCase = true) && categoryAccessible(s, it.categoryId) }
+                    .map(::moviePoster),
+            )
+            searching -> sortedPosters(
+                allShows.orEmpty()
+                    .filter { it.name.contains(q, ignoreCase = true) && categoryAccessible(s, it.categoryId) }
+                    .map(::seriesPoster),
+            )
             else -> when (val sel = activeSelection) {
                 is GroupSel.Continue -> continueEntries(s).map(::entryPoster)
                 is SavedSel -> savedOf(s).map(::savedPoster)
                 is GroupSel.Vod -> when {
                     !accessible(groupKey(s, sel.name)) || vodItemsKey != itemsKey(sel) -> emptyList()
-                    s == Section.Movies -> vodMovies.map(::moviePoster)
-                    else -> vodShows.map(::seriesPoster)
+                    s == Section.Movies -> sortedPosters(vodMovies.map(::moviePoster))
+                    else -> sortedPosters(vodShows.map(::seriesPoster))
                 }
                 else -> emptyList()
             }
@@ -600,6 +608,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             NewChannelList -> "New list"
             is SavedSel -> "Saved"
         }
+
+    /** A category's titles, or search results, in the order chosen for movies and shows. */
+    private fun sortedPosters(posters: List<Poster>): List<Poster> =
+        sortedVod(posters, vodSort, { it.title }, { it.rating }, { it.movie?.added ?: it.series?.added })
+
+    /** The sort button shows in categories; search follows its order, Continue watching and Saved keep their own. */
+    val canSortVod: Boolean
+        get() = section != Section.Live && !searching && activeSelection is GroupSel.Vod && posters.size > 1
 
     /** The channel list on screen follows [channelSort]: Recent always lists the latest first. */
     val canSortChannels: Boolean
@@ -1889,6 +1905,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun chooseVodSort(sort: VodSort) {
+        if (sort == vodSort) return
+        vodSort = sort
+        prefs.vodSort = sort
+        gridScrollRequest = true
+    }
+
     fun chooseChannelSort(sort: ChannelSort) {
         if (sort == channelSort) return
         channelSort = sort
@@ -2230,6 +2253,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         categoryOrder = prefs.categoryOrder
         channelOrder = prefs.channelOrder
         channelSort = prefs.channelSort
+        vodSort = prefs.vodSort
         watched = prefs.watched
         selection = decodeSelection(prefs.lastGroup)
         scrollRequest = 0

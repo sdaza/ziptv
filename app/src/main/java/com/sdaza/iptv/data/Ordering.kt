@@ -51,6 +51,23 @@ fun <T> placeAmong(all: List<T>, shown: List<T>, listed: (T) -> Boolean = { true
 /** How channel lists are sorted: as the provider or the viewer ordered them, by name, or the latest watched first. */
 enum class ChannelSort { Default, Name, LastWatched }
 
+/** How movies and shows are sorted: as the provider listed them, best rated first, newest first, or by name. */
+enum class VodSort { Default, Rating, Added, Name }
+
+/** [items] sorted as [sort] says. Titles without a rating or date go last, in the provider's order. */
+fun <T> sortedVod(
+    items: List<T>,
+    sort: VodSort,
+    name: (T) -> String,
+    rating: (T) -> Double?,
+    added: (T) -> Long?,
+): List<T> = when (sort) {
+    VodSort.Default -> items
+    VodSort.Rating -> items.sortedByDescending { rating(it) ?: Double.NEGATIVE_INFINITY }
+    VodSort.Added -> items.sortedByDescending { added(it) ?: Long.MIN_VALUE }
+    VodSort.Name -> sortedByName(items, name)
+}
+
 /** Sorts by name the way people read lists: ignoring case and accents, numbers by value ("Sport 2" before "Sport 10"). */
 fun <T> sortedByName(items: List<T>, name: (T) -> String): List<T> =
     items.map { it to foldName(name(it)) }

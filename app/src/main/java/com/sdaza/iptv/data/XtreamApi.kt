@@ -198,6 +198,7 @@ internal fun parseMovies(reader: Reader): List<Movie> = reader.json().readObject
         rating = rating(m),
         extension = m["container_extension"].nonBlank() ?: "mp4",
         categoryId = m["category_id"],
+        added = timestamp(m["added"]),
     )
 }
 
@@ -212,6 +213,7 @@ internal fun parseSeries(reader: Reader): List<Series> = reader.json().readObjec
         releaseDate = m["releaseDate"].nonBlank() ?: m["release_date"].nonBlank(),
         rating = rating(m),
         categoryId = m["category_id"],
+        added = timestamp(m["last_modified"]) ?: timestamp(m["added"]),
     )
 }
 
@@ -302,6 +304,8 @@ private fun addEpisode(m: Map<String, String>, seasonHint: Int?, out: MutableMap
         durationSecs = m["info.duration_secs"]?.toDoubleOrNull()?.toInt() ?: clockSeconds(m["info.duration"]) ?: 0,
     )
 }
+
+private fun timestamp(value: String?): Long? = value?.toDoubleOrNull()?.toLong()?.takeIf { it > 0 }
 
 private fun rating(m: Map<String, String>, prefix: String = ""): Double? =
     m["${prefix}rating"]?.toDoubleOrNull()?.takeIf { it > 0 }

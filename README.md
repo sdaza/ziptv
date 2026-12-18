@@ -63,7 +63,8 @@ The screenshots use the test server in `.devtest/`, so the channels, posters and
 - **Movies and shows** from Xtream accounts, with details, seasons, episodes and Continue watching. To keep a
   title in **Saved**, at the top of the Movies or Shows menu, hold OK on its poster (long-press on a phone) and choose
   **Save**, or use **Save** beside Play on its details. The same menu, or **Saved** beside Play, takes it off again;
-  saved posters show a bookmark.
+  saved posters show a bookmark. The sort button at the top of a category lists its titles in the provider's order,
+  **Top rated**, **Recently added** (shows by their latest episode) or **A–Z**; search results follow the same order.
 - **Made for the remote** on Android TV and Google TV, and for touch on phones and tablets. **Search** is the first
   row of the menu on the left; choose it and the search field opens there, with the keyboard. Press the remote's
   microphone button and say a channel or title: the TV's own voice input types it into the field. On a phone, search

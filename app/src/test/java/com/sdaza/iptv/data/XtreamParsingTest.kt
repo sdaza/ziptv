@@ -116,16 +116,33 @@ class XtreamParsingTest {
             reader(
                 """
                 [
-                  {"stream_id":7,"name":"Film","stream_icon":"http://p/7.jpg","rating":"7.4","rating_5based":3.7,"container_extension":"mkv","category_id":"1"},
+                  {"stream_id":7,"name":"Film","stream_icon":"http://p/7.jpg","rating":"7.4","rating_5based":3.7,"container_extension":"mkv","category_id":"1","added":"1700000000"},
                   {"stream_id":"8","name":"Other","stream_icon":null,"rating":"","rating_5based":"4","container_extension":null,"category_id":"2"},
                   {"stream_id":9,"name":"Unrated","rating":0}
                 ]
                 """,
             ),
         )
-        assertEquals(Movie("7", "Film", "http://p/7.jpg", 7.4, "mkv", "1"), movies[0])
+        assertEquals(Movie("7", "Film", "http://p/7.jpg", 7.4, "mkv", "1", added = 1_700_000_000), movies[0])
         assertEquals(Movie("8", "Other", null, 8.0, "mp4", "2"), movies[1])
         assertNull(movies[2].rating)
+        assertNull(movies[1].added)
+    }
+
+    @Test
+    fun showsReadWhenTheyLastChanged() {
+        val shows = parseSeries(
+            reader(
+                """
+                [
+                  {"series_id":1,"name":"A","last_modified":"1700000500","category_id":"1"},
+                  {"series_id":2,"name":"B","added":1700000000},
+                  {"series_id":3,"name":"C","last_modified":"0"}
+                ]
+                """,
+            ),
+        )
+        assertEquals(listOf(1_700_000_500L, 1_700_000_000L, null), shows.map { it.added })
     }
 
     @Test

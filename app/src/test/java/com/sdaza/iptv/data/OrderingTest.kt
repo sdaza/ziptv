@@ -6,6 +6,25 @@ import org.junit.Test
 
 class OrderingTest {
 
+    private data class Title(val name: String, val rating: Double?, val added: Long?)
+
+    private val titles = listOf(
+        Title("b", 7.0, 300),
+        Title("C", null, 100),
+        Title("a", 9.0, null),
+        Title("d", 7.0, 200),
+    )
+
+    private fun sorted(sort: VodSort) = sortedVod(titles, sort, { it.name }, { it.rating }, { it.added }).map { it.name }
+
+    @Test
+    fun vodSortsKeepUnknownsLastInProviderOrder() {
+        assertEquals(listOf("b", "C", "a", "d"), sorted(VodSort.Default))
+        assertEquals(listOf("a", "b", "d", "C"), sorted(VodSort.Rating))
+        assertEquals(listOf("b", "d", "C", "a"), sorted(VodSort.Added))
+        assertEquals(listOf("a", "b", "C", "d"), sorted(VodSort.Name))
+    }
+
     @Test
     fun savedOrderComesFirstAndNewItemsKeepProviderOrder() {
         val provider = listOf("a", "b", "c", "d", "e")

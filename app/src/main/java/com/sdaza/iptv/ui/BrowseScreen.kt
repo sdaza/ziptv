@@ -73,6 +73,7 @@ import androidx.compose.material.icons.outlined.HistoryToggleOff
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.SwapVert
@@ -143,6 +144,7 @@ import androidx.compose.ui.unit.sp
 import com.sdaza.iptv.data.Channel
 import com.sdaza.iptv.data.ChannelListSel
 import com.sdaza.iptv.data.ChannelSort
+import com.sdaza.iptv.data.VodSort
 import com.sdaza.iptv.data.GroupSel
 import com.sdaza.iptv.data.Move
 import com.sdaza.iptv.data.NewChannelList
@@ -1078,6 +1080,7 @@ internal fun BrowseTopBar(
                 }
                 if (clock) HeaderClock(vm.clock, Modifier.padding(horizontal = 8.dp))
                 if (vm.canSortChannels) OrderButton(vm, Modifier.focusRequester(orderButton))
+                if (vm.canSortVod) VodSortButton(vm)
                 if (vm.section == Section.Live) {
                     IconButton(onClick = onGuide ?: vm::openGuide) {
                         Icon(
@@ -1134,6 +1137,47 @@ private fun OrderButton(vm: MainViewModel, modifier: Modifier) {
         }
     }
 }
+
+/** How the movies or shows on screen are sorted. */
+@Composable
+private fun VodSortButton(vm: MainViewModel) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(vm.vodSort.icon, contentDescription = "Sort: ${vm.vodSort.label}")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            VodSort.entries.forEach { sort ->
+                DropdownMenuItem(
+                    text = { Text(sort.label) },
+                    leadingIcon = {
+                        if (sort == vm.vodSort) Icon(Icons.Filled.Check, contentDescription = null, tint = Palette.Accent)
+                    },
+                    onClick = {
+                        open = false
+                        vm.chooseVodSort(sort)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private val VodSort.label: String
+    get() = when (this) {
+        VodSort.Default -> "Default order"
+        VodSort.Rating -> "Top rated"
+        VodSort.Added -> "Recently added"
+        VodSort.Name -> "A–Z"
+    }
+
+private val VodSort.icon: ImageVector
+    get() = when (this) {
+        VodSort.Default -> Icons.AutoMirrored.Filled.Sort
+        VodSort.Rating -> Icons.Filled.Star
+        VodSort.Added -> Icons.Outlined.NewReleases
+        VodSort.Name -> Icons.Filled.SortByAlpha
+    }
 
 private val ChannelSort.label: String
     get() = when (this) {

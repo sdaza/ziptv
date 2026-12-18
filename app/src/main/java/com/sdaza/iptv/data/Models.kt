@@ -69,6 +69,8 @@ data class Movie(
     val rating: Double?,
     val extension: String,
     val categoryId: String?,
+    /** When the provider added it, in seconds since 1970. */
+    val added: Long? = null,
 )
 
 data class MovieInfo(
@@ -90,6 +92,8 @@ data class Series(
     val releaseDate: String?,
     val rating: Double?,
     val categoryId: String?,
+    /** When the provider last changed it (a new episode, usually), in seconds since 1970. */
+    val added: Long? = null,
 )
 
 data class Episode(

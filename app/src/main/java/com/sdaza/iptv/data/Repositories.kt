@@ -194,8 +194,11 @@ class EpgRepository(context: Context, http: OkHttpClient) {
 
     fun upcoming(key: String, now: Long, limit: Int = 3): List<Programme> = db.upcoming(key, now, limit)
 
-    /** The programmes on [key] that overlap [from]..[to]. */
-    fun programmes(key: String, from: Long, to: Long): List<Programme> = db.programmes(key, from, to)
+    /** The programmes on [key] that overlap [from]..[to]; [descriptions] false leaves them out. */
+    fun programmes(key: String, from: Long, to: Long, descriptions: Boolean = true): List<Programme> =
+        db.programmes(key, from, to, descriptions)
+
+    fun description(key: String, start: Long): String? = db.description(key, start)
 
     private fun <T> open(url: String, userAgent: String, block: (InputStream) -> T): T {
         val request = Request.Builder().url(url).header("User-Agent", userAgent).build()

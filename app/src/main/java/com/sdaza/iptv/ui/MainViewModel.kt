@@ -1104,15 +1104,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** What the TV guide already has for [channel], to show without waiting. */
     fun cachedProgrammes(channel: Channel): List<Programme>? = guideKeys[channel.index]?.let { programmeCache[it] }
 
-    /** Everything the guide keeps for [channel], oldest first. */
+    /**
+     * Everything the guide keeps for [channel], oldest first, without descriptions: a week of them for each of the
+     * rows kept would take a lot of memory. [descriptionOf] reads the one on screen.
+     */
     suspend fun programmesFor(channel: Channel): List<Programme> {
         val key = guideKeys[channel.index] ?: return emptyList()
         programmeCache[key]?.let { return it }
         val list = withContext(Dispatchers.IO) {
-            runCatching { guide.programmes(key, 0, Long.MAX_VALUE) }.getOrDefault(emptyList())
+            runCatching { guide.programmes(key, 0, Long.MAX_VALUE, descriptions = false) }.getOrDefault(emptyList())
         }
         programmeCache.put(key, list)
         return list
+    }
+
+    /** [programme]'s description, read from the guide when the list it came from left it out. */
+    suspend fun descriptionOf(channel: Channel, programme: Programme): String? {
+        programme.description?.let { return it }
+        val key = guideKeys[channel.index] ?: return null
+        return withContext(Dispatchers.IO) { runCatching { guide.description(key, programme.start) }.getOrNull() }
     }
 
     /** How many days back the guide can go: as far as the longest archive, or just today. */
@@ -1144,9 +1154,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val now = System.currentTimeMillis()
-        nowPlaying = withContext(Dispatchers.IO) {
+        val playing = withContext(Dispatchers.IO) {
             runCatching { guide.current(now) }.getOrDefault(emptyMap())
         }
+        // A new map with the same programmes would still redraw every channel row.
+        if (playing != nowPlaying) nowPlaying = playing
         if (currentGuide.firstOrNull()?.let { it.stop <= now } == true) loadCurrentGuide()
     }
 

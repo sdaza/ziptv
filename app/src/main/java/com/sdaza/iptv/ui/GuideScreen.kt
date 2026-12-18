@@ -354,6 +354,7 @@ private fun FocusInfo(vm: MainViewModel, focus: GuideFocus?, today: LocalDate, z
     val clock = vm.clock
     val channel = focus?.channel ?: vm.current ?: return
     val p = if (focus != null) focus.programme else vm.currentGuide.firstOrNull { it.start <= clock && it.stop > clock }
+    val description = rememberDescription(vm, channel, p)
     Column(
         modifier
             .fillMaxWidth()
@@ -409,7 +410,7 @@ private fun FocusInfo(vm: MainViewModel, focus: GuideFocus?, today: LocalDate, z
                 )
             }
         }
-        p.description?.let {
+        description?.let {
             Text(
                 it,
                 style = MaterialTheme.typography.bodySmall,
@@ -996,6 +997,16 @@ private fun TimeRuler(timeline: GuideTimeline, modifier: Modifier) {
     }
 }
 
+/** [programme]'s description: the guide's rows leave it out, so it's read when a programme is shown on its own. */
+@Composable
+private fun rememberDescription(vm: MainViewModel, channel: Channel, programme: Programme?): String? {
+    val description = remember(channel.index, programme?.start) { mutableStateOf(programme?.description) }
+    if (programme != null && description.value == null) {
+        LaunchedEffect(channel.index, programme.start) { description.value = vm.descriptionOf(channel, programme) }
+    }
+    return description.value
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProgrammeSheet(vm: MainViewModel, pick: GuidePick, onDismiss: () -> Unit) {
@@ -1006,6 +1017,7 @@ private fun ProgrammeSheet(vm: MainViewModel, pick: GuidePick, onDismiss: () -> 
     val live = p.start <= clock && p.stop > clock
     val past = p.stop <= clock
     val catchup = vm.canCatchUp(channel, p)
+    val description = rememberDescription(vm, channel, p)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -1044,7 +1056,7 @@ private fun ProgrammeSheet(vm: MainViewModel, pick: GuidePick, onDismiss: () -> 
                         .padding(top = 10.dp),
                 )
             }
-            p.description?.let {
+            description?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.bodyMedium,

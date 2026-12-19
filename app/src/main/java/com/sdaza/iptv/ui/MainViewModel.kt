@@ -290,6 +290,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var loadingPlaylist by mutableStateOf(false)
         private set
+    /** The saved channels are being read as the app opens: nothing is shown until they are, a moment later. */
+    var openingSaved by mutableStateOf(false)
+        private set
     private var lastPlaylistCheck = 0L
     var loadingGuide by mutableStateOf(false)
         private set
@@ -884,6 +887,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun startup() {
         if (source == null) return
         loadingPlaylist = true
+        openingSaved = true
         val cached = try {
             playlists.loadCached()
         } catch (e: CancellationException) {
@@ -891,7 +895,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             null
         } finally {
+            // The channels, or the download that replaces missing ones, follow in the same frame.
             loadingPlaylist = false
+            openingSaved = false
         }
         var blockedNow = 0
         if (cached != null) {

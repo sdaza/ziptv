@@ -164,8 +164,11 @@ fun BrowseScreen(vm: MainViewModel) {
         FullscreenPlayer(vm)
         return
     }
+    // Opening the app, the saved channels take a moment to read: a blank screen is calmer than a spinner that flashes.
+    if (vm.playlist == null && vm.openingSaved) return
     if (vm.playlist == null) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            // Only when there are no saved channels to show, as on first setup, does the screen wait on a download.
             if (vm.loadingPlaylist) {
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = Palette.Accent)

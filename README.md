@@ -70,9 +70,10 @@ The screenshots use the test server in `.devtest/`, so the channels, posters and
   microphone button and say a channel or title: the TV's own voice input types it into the field. On a phone, search
   is the magnifier at the top, or the same row in the menu.
 - **Playback** with audio and subtitle tracks, zoom, a sleep timer, picture-in-picture from the player, background audio
-  with media controls, and Chromecast. **Larger buffer for channels that stall**, in Settings, is off until you turn
-  it on; then only a channel that keeps stalling waits for more video before playing, up to 15 seconds, for the rest
-  of the session.
+  with media controls, and Chromecast. **Float video when leaving the app**, in Settings, is off until you turn it on;
+  then pressing Home with a channel or video playing keeps it going in a small window over the home screen and other
+  apps. **Larger buffer for channels that stall**, in Settings, is off until you turn it on; then only a channel that
+  keeps stalling waits for more video before playing, up to 15 seconds, for the rest of the session.
 - **Home theater** options: match the TV's refresh rate to the video, and send Dolby and DTS sound to an AV receiver
   or soundbar. Sound the device can't decode is decoded with FFmpeg. HDR channels switch the TV into HDR in full
   screen only, so browsing past one doesn't make the TV go dark for a moment.

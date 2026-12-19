@@ -214,6 +214,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoRefreshGuide", true)
         set(value) = sp.edit { putBoolean("autoRefreshGuide", value) }
 
+    /** Leaving the app with a video playing floats it in a small window over the next screen. */
+    var autoPip: Boolean
+        get() = sp.getBoolean("autoPip", false)
+        set(value) = sp.edit { putBoolean("autoPip", value) }
+
     var backgroundAudio: Boolean
         get() = sp.getBoolean("backgroundAudio", false)
         set(value) = sp.edit { putBoolean("backgroundAudio", value) }

@@ -247,6 +247,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var shortNames by mutableStateOf(prefs.shortNames)
         private set
+    var autoPip by mutableStateOf(prefs.autoPip)
+        private set
     var backgroundAudio by mutableStateOf(prefs.backgroundAudio)
         private set
     var audioPassthrough by mutableStateOf(prefs.audioPassthrough)
@@ -822,6 +824,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.autoRefreshGuide = autoRefreshGuide
     }
 
+    fun toggleAutoPip() {
+        autoPip = !autoPip
+        prefs.autoPip = autoPip
+    }
+
     fun toggleBackgroundAudio() {
         backgroundAudio = !backgroundAudio
         prefs.backgroundAudio = backgroundAudio
@@ -879,6 +886,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** A video is on screen and playing, or about to. */
     private val videoPlaying: Boolean
         get() = (tv.playing || tv.buffering) && !tv.casting && (vodNow != null || liveInPlayer)
+
+    /** Leaving the app should keep the video going in a floating window. */
+    val pipOnLeave: Boolean
+        get() = autoPip && videoPlaying
 
     fun refreshGuide() {
         viewModelScope.launch { updateGuide(announce = true) }
@@ -2259,6 +2270,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         autoRefresh = prefs.autoRefresh
         autoRefreshGuide = prefs.autoRefreshGuide
         shortNames = prefs.shortNames
+        autoPip = prefs.autoPip
         backgroundAudio = prefs.backgroundAudio
         audioPassthrough = prefs.audioPassthrough
         tv.setPassthrough(audioPassthrough)

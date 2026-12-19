@@ -46,6 +46,7 @@ import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SaveAlt
@@ -270,6 +271,23 @@ fun SettingsScreen(vm: MainViewModel) {
                         )
                     }
                 }
+                val pipSupported = LocalPip.current != null
+                SettingRow(
+                    icon = Icons.Outlined.PictureInPictureAlt,
+                    title = "Float video when leaving the app",
+                    subtitle = when {
+                        !pipSupported -> "This device doesn't support picture-in-picture"
+                        vm.autoPip -> "Keeps playing in a small window when you go to the home screen"
+                        vm.backgroundAudio -> "Only the sound keeps playing when you leave the app"
+                        else -> "Playback stops when you leave the app"
+                    },
+                    onClick = vm::toggleAutoPip.takeIf { pipSupported },
+                    trailing = if (pipSupported) {
+                        { Switch(checked = vm.autoPip, onCheckedChange = { vm.toggleAutoPip() }) }
+                    } else {
+                        null
+                    },
+                )
                 SettingRow(
                     icon = Icons.Outlined.Headphones,
                     title = "Background audio",

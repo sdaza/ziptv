@@ -560,7 +560,8 @@ internal fun SettingRow(
         Icon(icon, contentDescription = null, tint = secondary, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Titles wrap like their subtitles: on a phone, cutting one short can leave the setting unclear.
+            Text(title, style = MaterialTheme.typography.bodyLarge)
             if (subtitle != null) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = secondary)
             }

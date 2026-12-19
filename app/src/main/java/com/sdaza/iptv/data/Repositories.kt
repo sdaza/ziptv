@@ -9,6 +9,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedInputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -22,16 +24,28 @@ import javax.net.ssl.SSLException
 
 class PlaylistRepository(context: Context, private val http: OkHttpClient) {
 
-    private val cache = File(context.filesDir, "channels.m3u")
+    private val cache = File(context.filesDir, "channels.bin")
+    /** The cache as M3U text, which versions before 3.20 kept; read until the next download replaces it. */
+    private val m3uCache = File(context.filesDir, "channels.m3u")
     private val legacyFiles = listOf(File(context.filesDir, "playlist.m3u"), File(context.filesDir, "playlist.m3u.tmp"))
 
     suspend fun loadCached(): Playlist? = withContext(Dispatchers.IO) {
         legacyFiles.forEach { it.delete() }
-        if (!cache.exists() || cache.length() == 0L) return@withContext null
-        cache.bufferedReader().use { M3uParser.parse(it, liveOnly = false) }
+        when {
+            cache.length() > 0L -> try {
+                DataInputStream(cache.inputStream().buffered(BUFFER)).use { ChannelCache.read(it) }
+            } catch (e: IOException) {
+                null
+            }
+            m3uCache.length() > 0L -> m3uCache.bufferedReader().use { M3uParser.parse(it, liveOnly = false) }
+            else -> null
+        }
     }
 
-    suspend fun clearCache() = withContext(Dispatchers.IO) { cache.delete() }
+    suspend fun clearCache() = withContext(Dispatchers.IO) {
+        cache.delete()
+        m3uCache.delete()
+    }
 
     /** Downloads and parses the channel list; the cached copy is only replaced if the new one has channels. */
     suspend fun download(source: PlaylistSource): Playlist = inBackground {
@@ -48,11 +62,12 @@ class PlaylistRepository(context: Context, private val http: OkHttpClient) {
         }
         if (playlist.channels.isEmpty()) throw IOException("No channels found. Check the URL or your credentials.")
         val partial = File(cache.path + ".tmp")
-        partial.bufferedWriter().use { M3uWriter.write(playlist, it) }
+        DataOutputStream(partial.outputStream().buffered(BUFFER)).use { ChannelCache.write(playlist, it) }
         if (!partial.renameTo(cache)) {
             partial.copyTo(cache, overwrite = true)
             partial.delete()
         }
+        m3uCache.delete()
         playlist
     }
 

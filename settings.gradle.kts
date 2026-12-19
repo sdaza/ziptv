@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "ziptv"
 include(":app")
+include(":baselineprofile")

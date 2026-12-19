@@ -137,15 +137,90 @@ fun parseXmltvTime(value: String?): Long {
     }
 }
 
-private val bracketed = Regex("""\[.*?]|\(.*?\)""")
-private val countryPrefix = Regex("""^[a-z]{2,3}\s*(?:[|:]|-\s)\s*""")
-private val qualityTags = Regex("""\b(hd|fhd|uhd|sd|4k|hevc|h265|1080p|720p|50fps|60fps)\b""")
-private val nonAlphanumeric = Regex("[^a-z0-9]")
+private val QUALITY_TAGS = arrayOf("hd", "fhd", "uhd", "sd", "4k", "hevc", "h265", "1080p", "720p", "50fps", "60fps")
 
+/**
+ * A channel name as guides and playlists agree on it: lowercase letters and digits, without notes in brackets, a
+ * country prefix ("UK: ", "US | ") or quality tags. Every channel goes through this at each start, so it walks the
+ * name by hand: the regular expressions it used took longer than reading the whole playlist.
+ */
 fun normalizeName(name: String): String {
-    var s = name.lowercase()
-    s = bracketed.replace(s, " ")
-    s = countryPrefix.replace(s.trim(), "")
-    s = qualityTags.replace(s, " ")
-    return nonAlphanumeric.replace(s, "")
+    val s = withoutBrackets(name.lowercase()).trim()
+    val start = countryPrefixEnd(s)
+    val out = StringBuilder(s.length - start)
+    var i = start
+    while (i < s.length) {
+        val tag = qualityTagAt(s, i, start)
+        if (tag > 0) {
+            i += tag
+            continue
+        }
+        val c = s[i]
+        if (c in 'a'..'z' || c in '0'..'9') out.append(c)
+        i++
+    }
+    return out.toString()
 }
+
+/** [s] with each `[…]` and `(…)` turned into a space. */
+private fun withoutBrackets(s: String): String {
+    if (s.indexOf('[') < 0 && s.indexOf('(') < 0) return s
+    val out = StringBuilder(s.length)
+    var i = 0
+    while (i < s.length) {
+        val c = s[i]
+        val end = when (c) {
+            '[' -> closing(s, i + 1, ']')
+            '(' -> closing(s, i + 1, ')')
+            else -> -1
+        }
+        if (end >= 0) {
+            out.append(' ')
+            i = end + 1
+        } else {
+            out.append(c)
+            i++
+        }
+    }
+    return out.toString()
+}
+
+private fun closing(s: String, from: Int, close: Char): Int {
+    for (j in from until s.length) {
+        val c = s[j]
+        if (c == close) return j
+        if (c == '\n' || c == '\r' || c == '\u0085' || c == '\u2028' || c == '\u2029') return -1
+    }
+    return -1
+}
+
+/** Where the name starts after a prefix of two or three letters and `:`, `|` or `- `, such as "uk: "; 0 without one. */
+private fun countryPrefixEnd(s: String): Int {
+    for (letters in 3 downTo 2) {
+        if (s.length < letters || (0 until letters).any { s[it] !in 'a'..'z' }) continue
+        var i = letters
+        while (i < s.length && isSpace(s[i])) i++
+        when {
+            i < s.length && (s[i] == '|' || s[i] == ':') -> i++
+            i + 1 < s.length && s[i] == '-' && isSpace(s[i + 1]) -> i += 2
+            else -> continue
+        }
+        while (i < s.length && isSpace(s[i])) i++
+        return i
+    }
+    return 0
+}
+
+/** The length of the quality tag that is a whole word at [i] in [s], whose text starts at [start]; 0 if none is. */
+private fun qualityTagAt(s: String, i: Int, start: Int): Int {
+    if (i > start && isWordChar(s[i - 1])) return 0
+    for (tag in QUALITY_TAGS) {
+        val end = i + tag.length
+        if (s.startsWith(tag, i) && (end == s.length || !isWordChar(s[end]))) return tag.length
+    }
+    return 0
+}
+
+private fun isSpace(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r'
+
+private fun isWordChar(c: Char) = c.isLetterOrDigit() || c == '_'

@@ -46,6 +46,29 @@ class EpgParserTest {
         assertEquals("", normalizeName("القناة"))
     }
 
+    /** The regular expressions normalizeName replaced, which it must still agree with. */
+    private fun normalizeWithRegex(name: String): String {
+        var s = name.lowercase()
+        s = Regex("""\[.*?]|\(.*?\)""").replace(s, " ")
+        s = Regex("""^[a-z]{2,3}\s*(?:[|:]|-\s)\s*""").replace(s.trim(), "")
+        s = Regex("""\b(hd|fhd|uhd|sd|4k|hevc|h265|1080p|720p|50fps|60fps)\b""").replace(s, " ")
+        return Regex("[^a-z0-9]").replace(s, "")
+    }
+
+    @Test
+    fun normalizesNamesAsTheRegularExpressionsDid() {
+        val pieces = listOf(
+            "UK", "us", "Fra", "abcd", ":", "|", "-", " - ", " ", "  ", "\t", "[", "]", "(", ")", "[FHD]", "(backup)",
+            "HD", "fhd", "UHD", "sd", "4K", "hevc", "H265", "1080p", "720p", "50fps", "60FPS", "_", "é", "ñ", "2",
+            "BBC", "One", "News", "x", "hdx", "xhd", "\n", "ü", "Ölü", "4k8",
+        )
+        val random = java.util.Random(7)
+        repeat(20_000) {
+            val name = buildString { repeat(1 + random.nextInt(8)) { append(pieces[random.nextInt(pieces.size)]) } }
+            assertEquals(name, normalizeWithRegex(name), normalizeName(name))
+        }
+    }
+
     @Test
     fun keepsWantedChannelsAndProgrammesInsideWindow() {
         val xml = """

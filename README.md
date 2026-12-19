@@ -167,6 +167,16 @@ build, back up its settings, uninstall it and restore them.
 - `make_fixtures.py` writes a small M3U playlist and guide for the same server.
 - `ui.py` and `audio.py` drive and check the emulator over adb.
 
+### Baseline profile
+
+Release builds include a baseline profile, so the code ziptv runs as it opens, lists channels and shows the guide is
+compiled when the app is installed instead of on first use. `app/src/release/generated/baselineProfiles/` holds it.
+To record it again after larger changes, start an emulator (Android 9 or later) and `xtream_server.py`, then run:
+
+```sh
+./gradlew :app:generateReleaseBaselineProfile
+```
+
 ## Releases
 
 GitHub Actions builds every release ([`release.yml`](.github/workflows/release.yml)):

@@ -3,8 +3,6 @@ package com.sdaza.iptv.data
 import org.json.JSONArray
 import org.json.JSONObject
 
-// The desktop app compiles Models.kt without this file, so the groups below stay out of its `when`s over GroupSel.
-
 /** One of the viewer's own channel lists. */
 data class ChannelListSel(val name: String) : GroupSel
 

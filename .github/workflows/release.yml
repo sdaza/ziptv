@@ -67,6 +67,8 @@ jobs:
             echo "Install **$apk** on an Android TV, phone or tablet with Android 8.0 or later" \
               "([how to install](https://github.com/$GITHUB_REPOSITORY#install))."
             echo "It updates an earlier ziptv release in place and keeps its settings."
+            echo "On a Mac with Apple silicon, install **ziptv-mac.dmg**" \
+              "([how to install](https://github.com/$GITHUB_REPOSITORY#install))."
             echo
             echo "## Changes"
             echo
@@ -76,3 +78,31 @@ jobs:
             echo "Signing certificate SHA-256: \`$CERT_SHA256\`"
           } > notes.md
           gh release create "$GITHUB_REF_NAME" "$apk" "$apk.sha256" --title "ziptv $GITHUB_REF_NAME" --notes-file notes.md
+
+  mac:
+    # The Mac app is built on a Mac with Apple silicon and added to the release the Android job published.
+    needs: release
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the disk image
+        run: ./gradlew :desktop:packageDmg --console=plain
+
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # One file name for every release, so releases/latest/download/ziptv-mac.dmg always gets the newest.
+          dmg=ziptv-mac.dmg
+          cp desktop/build/compose/binaries/main/dmg/*.dmg "$dmg"
+          shasum -a 256 "$dmg" > "$dmg.sha256"
+          gh release upload "$GITHUB_REF_NAME" "$dmg" "$dmg.sha256" --clobber

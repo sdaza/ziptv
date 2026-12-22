@@ -103,6 +103,36 @@ ziptv isn't on Google Play: you download its app file, `ziptv.apk`, and install 
 Then open ziptv and add your playlist. If Google Play Protect warns that it doesn't know the app, choose to install it
 anyway: ziptv isn't on Google Play, so Play Protect hasn't seen it.
 
+**Mac**
+
+On a Mac, ziptv is a desktop app with live TV and the guide, plus movies and shows with an Xtream account. It needs a
+Mac with Apple silicon (M1 or later) and [VLC](https://www.videolan.org/) for playback (`brew install --cask vlc`).
+
+1. Download [`ziptv-mac.dmg`](https://github.com/sdaza/ziptv/releases/latest/download/ziptv-mac.dmg) from the latest
+   release, open it and drag ziptv to Applications. A newer one replaces the old app and keeps your channels and
+   settings.
+2. ziptv isn't notarized by Apple, so the first time macOS refuses to open it. Open **System Settings → Privacy &
+   Security**, scroll down and choose **Open Anyway** next to ziptv. Or run
+   `xattr -dr com.apple.quarantine /Applications/ziptv.app` once.
+
+To run it from source, with JDK 17:
+
+```sh
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17   # or: /usr/libexec/java_home -v 17
+./gradlew :desktop:run
+```
+
+`./gradlew :desktop:packageDmg` builds the disk image in `desktop/build/compose/binaries/main/dmg/`. The packager
+rejects Homebrew's JDK, so use a Temurin 17 `JAVA_HOME` or add `-Pcompose.desktop.packaging.checkJdkVendor=false`.
+
+<p align="center">
+  <img src="docs/screenshots/mac-live.jpg" width="640" alt="Live TV on a Mac, with the channel list and the player">
+</p>
+
+Chromecast, picture-in-picture, matching the display's refresh rate and sending Dolby or DTS straight to a receiver
+stay on the Android app. The Mac app stores the playlist sign-in, favorites and watch progress in
+`~/Library/Application Support/ziptv`.
+
 To update from ziptv 3.1 on, choose **Settings → Check for updates**: ziptv downloads the newest release from GitHub,
 checks it against its SHA-256 and opens Android's installer. The first time, Android asks you to let ziptv install
 apps: turn it on and go back, and on a TV select **Install** in ziptv again. Or install the new `ziptv.apk` the same
@@ -191,7 +221,8 @@ GitHub Actions builds every release ([`release.yml`](.github/workflows/release.y
 3. The workflow runs the unit tests, builds the APK with the release key, checks its certificate and publishes the
    release with the APK, its checksum and the commits since the previous tag. **Check for updates** in the app reads
    the latest release through GitHub's API and needs those two files to keep their names, `ziptv.apk` and
-   `ziptv.apk.sha256`.
+   `ziptv.apk.sha256`. A second job builds the Mac disk image on a Mac and adds `ziptv-mac.dmg` and its checksum to
+   the same release.
 
 The release key comes from the `RELEASE_KEYSTORE_BASE64` repository secret, which you can set with
 `base64 -i signing/iptv.keystore | gh secret set RELEASE_KEYSTORE_BASE64`. Every push to `main` and every pull

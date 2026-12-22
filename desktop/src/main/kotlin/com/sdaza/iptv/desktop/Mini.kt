@@ -13,7 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.window.WindowDraggableArea
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import java.awt.MouseInfo
+import kotlin.math.abs
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenInFull
@@ -49,7 +53,10 @@ import java.awt.GraphicsEnvironment
 @Composable
 fun MiniPlayer(model: DesktopModel, onReturn: () -> Unit) {
     val size = DpSize(400.dp, 225.dp)
-    val state = rememberWindowState(size = size, position = bottomRight(size))
+    val state = rememberWindowState(
+        size = size,
+        position = model.miniLocation?.let { WindowPosition(it.x.dp, it.y.dp) } ?: bottomRight(size),
+    )
     Window(
         onCloseRequest = { model.cameBack() },
         state = state,
@@ -69,16 +76,39 @@ fun MiniPlayer(model: DesktopModel, onReturn: () -> Unit) {
         val hover = remember { MutableInteractionSource() }
         val hovered by hover.collectIsHoveredAsState()
         var lastClick by remember { mutableStateOf(0L) }
-        WindowDraggableArea {
-            Box(
-                Modifier.fillMaxSize().background(Color.Black).hoverable(hover)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                        val now = System.currentTimeMillis()
-                        if (now - lastClick < 400) onReturn()
-                        lastClick = now
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black).hoverable(hover)
+                // Drag anywhere to move the window; a double click without moving goes back to the app. The buttons
+                // take their own clicks first. Screen coordinates, since the window moves under the pointer.
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown()
+                        val startPointer = MouseInfo.getPointerInfo().location
+                        val startWindow = window.location
+                        var moved = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.none { it.pressed }) break
+                            val pointer = MouseInfo.getPointerInfo().location
+                            val dx = pointer.x - startPointer.x
+                            val dy = pointer.y - startPointer.y
+                            if (moved || abs(dx) + abs(dy) > 3) {
+                                moved = true
+                                window.setLocation(startWindow.x + dx, startWindow.y + dy)
+                            }
+                            event.changes.forEach { it.consume() }
+                        }
+                        if (moved) {
+                            model.miniLocation = window.location
+                        } else {
+                            val now = System.currentTimeMillis()
+                            if (now - lastClick < 400) onReturn()
+                            lastClick = now
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
                 frame?.let { Image(it, contentDescription = model.playback.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 if (hovered) {
                     Row(
@@ -92,7 +122,6 @@ fun MiniPlayer(model: DesktopModel, onReturn: () -> Unit) {
                         MiniButton(Icons.Filled.Close, "Close") { model.cameBack() }
                     }
                 }
-            }
         }
     }
 }

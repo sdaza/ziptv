@@ -583,6 +583,9 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
         save()
     }
 
+    /** Where the floating window was dragged to, so it opens there next time (until ziptv quits). */
+    var miniLocation: java.awt.Point? = null
+
     /** The main window lost the focus (another app came forward, or it was minimized). */
     fun leftApp() {
         if (floatOnLeave && playback.title != null && !playback.paused && playback.error == null) floating = true

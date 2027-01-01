@@ -59,6 +59,10 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("autoBlocked", null)?.toSet().orEmpty()
         set(value) = sp.edit { putStringSet("autoBlocked", HashSet(value)) }
 
+    var adultVodHidden: Boolean
+        get() = sp.getBoolean("adultVodHidden", false)
+        set(value) = sp.edit { putBoolean("adultVodHidden", value) }
+
     var favorites: List<FavoriteRef>
         get() = refs("favorites")
         set(value) = putRefs("favorites", value)

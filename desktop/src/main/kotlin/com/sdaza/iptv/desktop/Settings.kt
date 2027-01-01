@@ -200,7 +200,7 @@ private fun MainSettings(
         SwitchRow(
             Icons.Outlined.Sync,
             "Auto-refresh channels",
-            if (model.autoRefresh) "When you open the app, and when you come back after a few hours" else "Only when you refresh them",
+            if (model.autoRefresh) "On opening or returning, unless updated in the last 15 minutes" else "Only when you refresh them",
             model.autoRefresh,
             model::toggleAutoRefresh,
         )

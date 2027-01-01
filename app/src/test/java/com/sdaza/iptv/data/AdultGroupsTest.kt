@@ -5,6 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AdultGroupsTest {
+    @Test
+    fun hideAdultMoviesAndShowsWithoutChangingLiveVisibility() {
+        val vod = listOf(groupKey(Section.Movies, "18+"), groupKey(Section.Shows, "18+"))
+        org.junit.Assert.assertEquals(vod, adultVodKeys(vod + groupKey(Section.Live, "18+")))
+    }
+
 
     @Test
     fun adultGroupsAreRecognized() {

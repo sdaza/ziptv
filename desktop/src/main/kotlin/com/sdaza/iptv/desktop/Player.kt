@@ -33,6 +33,7 @@ data class PlayRequest(
     val seekMs: Long = 0,
     val durationMs: Long = 0,
     val watchKey: String? = null,
+    val categoryKey: String? = null,
     val artwork: String? = null,
     val seriesId: String? = null,
     val seriesName: String? = null,
@@ -100,6 +101,7 @@ class PlayerEngine(
                 title = next.title,
                 live = next.live,
                 busy = true,
+                positionMs = next.seekMs,
                 durationMs = next.durationMs,
                 backend = backendName,
             ),
@@ -120,7 +122,7 @@ class PlayerEngine(
             Backend.Ffmpeg -> signalFfmpeg("STOP")
             Backend.None -> return
         }
-        update(status.copy(paused = true, positionMs = position(req)))
+        update(status.copy(paused = true, positionMs = positionNow()))
     }
 
     fun resume() {
@@ -150,7 +152,11 @@ class PlayerEngine(
         if (req.live) return
         val at = ms.coerceAtLeast(0)
         when (backend) {
-            Backend.Vlc -> vlc?.controls()?.setTime(at)
+            Backend.Vlc -> {
+                val player = vlc ?: return
+                player.controls().setTime(at)
+                update(status.copy(positionMs = at))
+            }
             Backend.Ffmpeg -> play(req.copy(seekMs = at))
             Backend.None -> Unit
         }

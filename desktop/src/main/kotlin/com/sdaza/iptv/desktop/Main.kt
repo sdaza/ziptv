@@ -1,13 +1,9 @@
 package com.sdaza.iptv.desktop
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -93,7 +89,7 @@ fun main(args: Array<String>) {
                     Item("Next channel", onClick = { model.zap(1) })
                     Item("Previous channel", onClick = { model.zap(-1) })
                     Separator()
-                    Item("Refresh playlist", onClick = { model.refresh() })
+                    Item("Refresh playlist", enabled = model.booted && !model.starting && !model.busy && !model.guideBusy, onClick = { model.refresh() })
                 }
                 Menu("View") {
                     Item(
@@ -111,7 +107,8 @@ fun main(args: Array<String>) {
 fun App(model: DesktopModel) {
     IptvTheme {
         when {
-            !model.booted -> Box(Modifier.fillMaxSize().background(Palette.Background))
+            !model.booted || model.starting || (model.playlist == null && model.busy && model.page != Page.Setup) ->
+                StartupScreen(model)
             model.source == null || model.page == Page.Setup -> SetupScreen(model)
             else -> Shell(model)
         }

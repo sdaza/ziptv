@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
@@ -82,6 +83,7 @@ import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.ViewTimeline
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
@@ -90,6 +92,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -122,6 +125,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
@@ -135,12 +139,15 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sdaza.iptv.R
 import com.sdaza.iptv.data.Channel
 import com.sdaza.iptv.data.ChannelListSel
 import com.sdaza.iptv.data.ChannelSort
@@ -159,24 +166,68 @@ import sh.calvin.reorderable.ReorderableLazyListState
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @Composable
+private fun StartupScreen(vm: MainViewModel) {
+    val tv = isTelevision()
+    val status = when {
+        vm.loadingGuide -> "Updating TV guide…"
+        vm.playlist == null -> "Loading channels…"
+        vm.loadingPlaylist -> "Checking for channel changes…"
+        else -> "Opening TV guide…"
+    }
+    val glow = remember {
+        Brush.radialGradient(listOf(Palette.Accent.copy(alpha = 0.16f), Palette.Background))
+    }
+    Column(
+        Modifier.fillMaxSize().background(glow).verticalScroll(rememberScrollState()).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(
+                painterResource(R.drawable.ic_notification), contentDescription = null,
+                modifier = Modifier.size(if (tv) 58.dp else 48.dp), tint = Palette.Accent,
+            )
+            Text(
+                "ziptv", fontSize = if (tv) 48.sp else 40.sp, fontWeight = FontWeight.Bold,
+                letterSpacing = (-1).sp, color = Palette.TextPrimary,
+            )
+        }
+        Spacer(Modifier.height(32.dp))
+        LinearProgressIndicator(
+            modifier = Modifier.width(if (tv) 320.dp else 248.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
+            color = Palette.Accent, trackColor = Palette.TextPrimary.copy(alpha = 0.12f),
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(status, fontSize = if (tv) 20.sp else 17.sp, color = Palette.TextPrimary, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(24.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.heightIn(min = 80.dp)) {
+            if (vm.starting && vm.loadingGuide) {
+                val watch = remember { FocusRequester() }
+                if (tv) LaunchedEffect(watch) { watch.requestFocusWhenShown() }
+                Button(onClick = vm::useSavedGuide, modifier = Modifier.focusRequester(watch)) {
+                    Text("Watch now", fontWeight = FontWeight.SemiBold)
+                }
+                Text(
+                    "The guide will keep updating in the background.",
+                    color = Palette.TextSecondary, textAlign = TextAlign.Center,
+                )
+            } else if (vm.playlist == null) {
+                TextButton(onClick = { vm.open(Screen.Setup) }) { Text("Edit playlist") }
+            }
+        }
+    }
+}
+
+@Composable
 fun BrowseScreen(vm: MainViewModel) {
     if (vm.fullscreen && vm.current != null && vm.section == Section.Live) {
         FullscreenPlayer(vm)
         return
     }
-    // Opening the app, the saved channels take a moment to read: a blank screen is calmer than a spinner that flashes.
-    if (vm.playlist == null && vm.openingSaved) return
-    if (vm.playlist == null) {
+    if (vm.starting || vm.playlist == null) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-            // Only when there are no saved channels to show, as on first setup, does the screen wait on a download.
-            if (vm.loadingPlaylist) {
-                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = Palette.Accent)
-                    Spacer(Modifier.height(16.dp))
-                    Text("Loading channels…", style = MaterialTheme.typography.bodyMedium, color = Palette.TextSecondary)
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = { vm.open(Screen.Setup) }) { Text("Edit playlist") }
-                }
+            if (vm.starting || vm.loadingPlaylist) {
+                StartupScreen(vm)
             } else {
                 EmptyState(
                     title = "Channels unavailable",
@@ -665,16 +716,17 @@ private fun GroupPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                vm.source?.name.orEmpty().ifBlank { "ziptv" },
+                when {
+                    vm.loadingGuide -> "Updating guide…"
+                    vm.loadingPlaylist -> "Updating channels…"
+                    else -> vm.source?.name.orEmpty().ifBlank { "ziptv" }
+                },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (vm.loadingPlaylist || vm.loadingGuide) {
-                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = Palette.TextMuted)
-            }
             if (inlineActions) {
                 IconButton(
                     onClick = { vm.open(Screen.Groups) },

@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
@@ -114,6 +116,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -123,6 +129,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -176,6 +183,40 @@ private fun formatClock(ms: Long): String {
     val m = (total % 3600) / 60
     val s = total % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+@Composable
+fun StartupScreen(model: DesktopModel) {
+    val status = when {
+        model.guideBusy -> "Updating TV guide…"
+        model.playlist == null -> "Loading channels…"
+        model.busy -> "Checking for channel changes…"
+        else -> "Opening TV guide…"
+    }
+    val glow = Brush.radialGradient(listOf(Palette.Accent.copy(alpha = 0.16f), Palette.Background))
+    Column(
+        Modifier.fillMaxSize().background(Palette.Background).background(glow),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Image(painterResource("ziptv.png"), contentDescription = null, modifier = Modifier.size(52.dp))
+            Text("ziptv", fontSize = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp, color = Palette.TextPrimary)
+        }
+        Spacer(Modifier.height(32.dp))
+        LinearProgressIndicator(
+            Modifier.width(280.dp).height(4.dp).clip(CircleShape),
+            color = Palette.Accent, trackColor = Palette.TextPrimary.copy(alpha = 0.12f),
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(status, fontSize = 17.sp, color = Palette.TextPrimary)
+        Column(Modifier.height(104.dp).padding(top = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (model.guideBusy && model.playlist != null) {
+                Button(onClick = model::watchNow, modifier = Modifier.hand()) { Text("Watch now") }
+                Text("The guide will keep updating in the background.", color = Palette.TextSecondary)
+            }
+        }
+    }
 }
 
 @Composable
@@ -951,9 +992,27 @@ private fun GuideRow(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayerPane(model: DesktopModel, modifier: Modifier, expanded: Boolean) {
     val status = model.playback
+    var keyPreview by remember(status.title) { mutableStateOf<Long?>(null) }
+    val seekKeys = if (status.live || status.durationMs <= 0) Modifier else Modifier.onPreviewKeyEvent { event ->
+        val direction = when (event.key) {
+            Key.DirectionLeft -> -1
+            Key.DirectionRight -> 1
+            else -> return@onPreviewKeyEvent false
+        }
+        if (event.type == KeyEventType.KeyDown) {
+            val step = if (keyPreview == null) 10_000L else 15_000L
+            keyPreview = ((keyPreview ?: status.positionMs) + direction * step).coerceIn(0L, status.durationMs)
+        } else if (event.type == KeyEventType.KeyUp) {
+            // Seek once on release so held arrows don't restart the decoder on every repeat.
+            keyPreview?.let(model.player::seek)
+            keyPreview = null
+        }
+        true
+    }
     var frame by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -968,7 +1027,7 @@ private fun PlayerPane(model: DesktopModel, modifier: Modifier, expanded: Boolea
             withFrameNanos { }
         }
     }
-    Column(modifier.background(Palette.Panel)) {
+    Column(modifier.background(Palette.Panel).then(seekKeys)) {
         val picture = if (expanded) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().aspectRatio(16f / 9f)
         Box(
             picture.background(Color.Black).clickable(
@@ -1001,28 +1060,60 @@ private fun PlayerPane(model: DesktopModel, modifier: Modifier, expanded: Boolea
                 }
                 if (!status.live && status.durationMs > 0) {
                     var scrub by remember(status.title) { mutableStateOf<Float?>(null) }
-                    SlimSlider(
-                        value = scrub ?: status.positionMs.toFloat(),
+                    val timeline = remember { FocusRequester() }
+                    var focused by remember { mutableStateOf(false) }
+                    val position = scrub?.toLong() ?: keyPreview ?: status.positionMs
+                    LaunchedEffect(expanded, status.title) { if (expanded) timeline.requestFocus() }
+                    Slider(
+                        value = position.toFloat(),
                         onValueChange = { scrub = it },
                         onValueChangeFinished = {
                             scrub?.let { model.player.seek(it.toLong()) }
                             scrub = null
                         },
                         valueRange = 0f..status.durationMs.toFloat().coerceAtLeast(1f),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth().hand().focusRequester(timeline)
+                            .onFocusChanged { focused = it.isFocused },
+                        thumb = {
+                            val active = focused || scrub != null || keyPreview != null
+                            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                                if (active) Box(Modifier.size(24.dp).background(Palette.Accent.copy(alpha = 0.55f), CircleShape))
+                                Box(Modifier.size(if (active) 16.dp else 10.dp).background(if (active) Color.White else Palette.Accent, CircleShape))
+                            }
+                        },
+                        track = {
+                            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {
+                                val fraction = (position.toFloat() / status.durationMs).coerceIn(0f, 1f)
+                                Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(Palette.Accent))
+                            }
+                        },
                     )
-                    Text("${formatClock(status.positionMs)} / ${formatClock(status.durationMs)}", color = Palette.TextMuted, style = MaterialTheme.typography.labelSmall)
+                    Text("${formatClock(position)} / ${formatClock(status.durationMs)}", color = Palette.TextMuted, style = MaterialTheme.typography.labelSmall)
                 } else if (status.live) {
                     Text("Live", color = Palette.Accent, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { model.zap(-1) }, modifier = Modifier.hand()) { Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous") }
+            if (status.live) {
+                IconButton(onClick = { model.zap(-1) }, modifier = Modifier.hand()) { Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous") }
+            } else {
+                TextButton(onClick = {
+                    keyPreview = null
+                    model.player.seek(0L)
+                    model.player.resume()
+                }, modifier = Modifier.hand()) {
+                    Icon(Icons.Filled.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Start over")
+                }
+            }
             IconButton(onClick = { model.player.togglePause() }, modifier = Modifier.hand()) {
                 Icon(if (status.paused || status.title == null) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = "Play or pause")
             }
-            IconButton(onClick = { model.zap(1) }, modifier = Modifier.hand()) { Icon(Icons.Filled.SkipNext, contentDescription = "Next") }
+            if (status.live) {
+                IconButton(onClick = { model.zap(1) }, modifier = Modifier.hand()) { Icon(Icons.Filled.SkipNext, contentDescription = "Next") }
+            }
             val selected = model.playlist?.byUrl?.get(model.selectedUrl.orEmpty())
             if (selected != null) {
                 IconButton(onClick = { model.toggleFavorite(selected) }, modifier = Modifier.hand()) {

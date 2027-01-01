@@ -74,6 +74,7 @@ import com.sdaza.iptv.data.groupKeyName
 import com.sdaza.iptv.data.isNewerVersion
 import com.sdaza.iptv.data.listNameError
 import com.sdaza.iptv.data.listsHolding
+import com.sdaza.iptv.data.adultVodKeys
 import com.sdaza.iptv.data.looksAdult
 import com.sdaza.iptv.data.moveAmong
 import com.sdaza.iptv.data.moveList
@@ -292,8 +293,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var loadingPlaylist by mutableStateOf(false)
         private set
-    /** The saved channels are being read as the app opens: nothing is shown until they are, a moment later. */
-    var openingSaved by mutableStateOf(false)
+    var starting by mutableStateOf(false)
         private set
     private var lastPlaylistCheck = 0L
     var loadingGuide by mutableStateOf(false)
@@ -897,8 +897,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun startup() {
         if (source == null) return
+        starting = true
+        try {
+            prepareChannels()
+        } finally {
+            starting = false
+        }
+    }
+
+    private suspend fun prepareChannels() {
         loadingPlaylist = true
-        openingSaved = true
         val cached = try {
             playlists.loadCached()
         } catch (e: CancellationException) {
@@ -908,25 +916,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } finally {
             // The channels, or the download that replaces missing ones, follow in the same frame.
             loadingPlaylist = false
-            openingSaved = false
         }
         var blockedNow = 0
         if (cached != null) {
             blockedNow = showPlaylist(cached)
             adultSnack(blockedNow)?.let { snack = it }
-            resumeLastChannel()
-            linkGuide(cached)
         }
         val outdated = prefs.cacheFormat < CACHE_FORMAT
-        val keepSaved = cached != null && !autoRefresh && !outdated
-        // The saved channels are already on screen: let the picture start before the downloads take the CPU and network.
-        if (cached != null && !outdated && (autoRefresh || autoRefreshGuide)) delay(STARTUP_REFRESH_DELAY_MS)
+        val age = System.currentTimeMillis() - playlistUpdatedAt
+        val keepSaved = cached != null && !outdated && (!autoRefresh || age in 0 until REOPEN_REFRESH_MS)
+        lastPlaylistCheck = SystemClock.elapsedRealtime()
         val downloaded = !keepSaved && updatePlaylist(announce = false, blockedBefore = blockedNow)
-        if (cached == null) resumeLastChannel()
+        // A changed playlist already linked its guide in applyPlaylist.
+        if (cached != null && playlist === cached) linkGuide(cached)
         when {
             downloaded && outdated -> updateGuide(announce = false)
             keepSaved || downloaded -> updateGuideIfStale()
         }
+        if (starting) resumeLastChannel()
+    }
+
+    fun useSavedGuide() {
+        if (!starting || !loadingGuide) return
+        starting = false
+        resumeLastChannel()
     }
 
     /**
@@ -939,17 +952,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (loadingPlaylist) return false
         loadingPlaylist = true
         lastPlaylistCheck = SystemClock.elapsedRealtime()
+        return try {
+            downloadAndApplyPlaylist(src, announce, blockedBefore)
+        } finally {
+            loadingPlaylist = false
+        }
+    }
+
+    private suspend fun downloadAndApplyPlaylist(src: PlaylistSource, announce: Boolean, blockedBefore: Int): Boolean {
         val fresh = try {
             playlists.download(src)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             snack = Snack("Couldn't update channels: ${e.friendlyMessage()}")
-            null
-        } finally {
-            loadingPlaylist = false
+            return false
         }
-        if (fresh == null) return false
         val previous = playlist
         markPlaylistUpdated()
         val (same, changes) = withContext(Dispatchers.Default) {
@@ -1079,9 +1097,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun blockAdult(keys: Collection<String>): Int {
         val handled = prefs.autoBlocked
+        if (!prefs.adultVodHidden) {
+            hidden = hidden + adultVodKeys(handled intersect blocked)
+            prefs.hiddenGroups = hidden
+            prefs.adultVodHidden = true
+        }
         val found = keys.filter { it !in handled && looksAdult(groupKeyName(it)) }.toSet()
         if (found.isEmpty()) return 0
         prefs.autoBlocked = handled + found
+        val vod = adultVodKeys(found)
+        if (vod.isNotEmpty()) {
+            hidden = hidden + vod
+            prefs.hiddenGroups = hidden
+        }
         val newly = found - blocked
         if (newly.isEmpty()) return 0
         blocked = blocked + newly
@@ -2471,10 +2499,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             vod != null -> tv.resume(playWhenReady = false)
             liveInPlayer -> resumeLive()
         }
-        val due = SystemClock.elapsedRealtime() - lastPlaylistCheck > REOPEN_REFRESH_MS
-        if (playlist != null && due) {
+        val due = SystemClock.elapsedRealtime() - lastPlaylistCheck >= REOPEN_REFRESH_MS
+        if (!starting && playlist != null && due) {
             when {
-                autoRefresh -> refreshChannels()
+                autoRefresh && System.currentTimeMillis() - playlistUpdatedAt !in 0 until REOPEN_REFRESH_MS -> refreshChannels()
                 autoRefreshGuide -> viewModelScope.launch { updateGuideIfStale() }
             }
         }
@@ -2929,8 +2957,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private companion object {
-        const val REOPEN_REFRESH_MS = 5 * 60_000L
-        const val STARTUP_REFRESH_DELAY_MS = 4_000L
+        const val REOPEN_REFRESH_MS = 15 * 60_000L
         const val GUIDE_MAX_AGE = 12 * 3_600_000L
         const val TICK_MS = 30_000L
         const val SAVE_PROGRESS_MS = 10_000L

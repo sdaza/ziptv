@@ -29,3 +29,6 @@ private val ADULT = Regex(
 
 /** Adult groups and categories start out blocked. */
 fun looksAdult(name: String): Boolean = ADULT.containsMatchIn(name)
+
+/** Live groups keep their existing visibility when adult categories are hidden. */
+fun adultVodKeys(adultKeys: Collection<String>) = adultKeys.filter { groupKeyName(it) != it }

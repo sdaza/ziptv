@@ -98,6 +98,8 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
     private var lastChannelUrl: String? = null
 
     var booted by mutableStateOf(false)
+    var starting by mutableStateOf(false)
+        private set
     var page by mutableStateOf(Page.Live)
     var source by mutableStateOf<PlaylistSource?>(null)
     var playlist by mutableStateOf<Playlist?>(null)
@@ -198,7 +200,7 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
         scope.launch(Dispatchers.Main.immediate) { playback = status }
     }
 
-    fun startup() {
+    suspend fun startup() {
         if (launch.playlist == null) restore()
         launch.playlist?.let { path ->
             source = PlaylistSource(
@@ -208,19 +210,23 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
                 liveOnly = false,
             )
         }
-        booted = true
         if (source == null) {
             page = Page.Setup
+            booted = true
             return
         }
         if (launch.playlist == null) {
-            playlist = readCache()
-            playlist?.let { blockAdultGroups(it); rebind() }
+            playlist = withContext(Dispatchers.IO) { readCache() }
             readVodCache()
         }
+        val cachedKeys = playlist?.let { adultChannelKeys(it) }.orEmpty()
+        starting = true
+        booted = true
+        playlist?.let { blockAdultGroups(it, cachedKeys) }
+        blockAdultCategories(Section.Movies, movieCategories)
+        blockAdultCategories(Section.Shows, showCategories)
         player.volume = volume / 100f
         resumePending = resumeLast
-        resumeIfPending()
         lastStaleCheck = System.currentTimeMillis()
         scope.launch {
             // The saved guide shows at once; a fresh one only downloads when it's old.
@@ -235,11 +241,12 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
             }
             val cached = playlist
             val src = source ?: return@launch
-            if (autoRefresh || cached == null) {
+            val age = System.currentTimeMillis() - playlistUpdatedAt
+            if (cached == null || (autoRefresh && age !in 0 until BACK_CHANNELS_MAX_AGE)) {
                 refresh(manual = false)
             } else {
-                // Auto-refresh channels is off: keep the saved channels.
                 refreshGuideIfStale(playlistGen, src, cached)
+                if (!guideBusy) watchNow()
                 if (src.type == SourceType.XTREAM) loadAccount(src)
             }
         }
@@ -254,14 +261,15 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
         val pl = playlist ?: return
         val now = System.currentTimeMillis()
         // Startup does its own refresh, and a window flicking in and out of focus shouldn't pile up checks.
-        if (!booted || busy || launch.playlist != null || now - lastStaleCheck < MIN_STALE_GAP_MS) return
+        if (!booted || starting || busy || guideBusy || launch.playlist != null || now - lastStaleCheck < MIN_STALE_GAP_MS) return
         lastStaleCheck = now
         if (autoRefresh && now - playlistUpdatedAt > maxChannelAge) refresh(manual = false)
-        else if (!guideBusy) refreshGuideIfStale(playlistGen, src, pl)
+        else refreshGuideIfStale(playlistGen, src, pl)
     }
 
     /** Plays the last channel once the channels are there, when Play last channel on start is on. */
-    private fun resumeIfPending() {
+    fun watchNow() {
+        starting = false
         if (!resumePending) return
         val pl = playlist ?: return
         resumePending = false
@@ -273,7 +281,12 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
      * Adult groups are blocked and hidden the first time they're seen, new ones from a refresh too, and so are adult
      * channels in other groups. One the viewer shows or unblocks afterwards stays that way.
      */
-    private fun blockAdultGroups(pl: Playlist) {
+    private suspend fun adultChannelKeys(pl: Playlist) =
+        withContext(Dispatchers.Default) {
+            pl.channels.filter { !looksAdult(it.group) && looksAdult(it.name) }.map(::channelListKey)
+        }
+
+    private fun blockAdultGroups(pl: Playlist, keys: List<String>) {
         val adult = pl.groups.filter { looksAdult(it) && it !in autoBlocked }
         hideAdult(adult)
         // Earlier versions only blocked adult groups; hide those once too.
@@ -281,8 +294,7 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
             hidden = hidden + autoBlocked.filter { it in blocked }
             adultHidden = true
         }
-        val channels = pl.channels.filter { !looksAdult(it.group) && looksAdult(it.name) }
-            .map(::channelListKey).filter { it !in autoHiddenChannels }
+        val channels = keys.filter { it !in autoHiddenChannels }
         if (channels.isNotEmpty()) {
             hiddenChannels = hiddenChannels + channels
             autoHiddenChannels = autoHiddenChannels + channels
@@ -384,39 +396,43 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
     fun refresh(manual: Boolean = true) {
         val src = source ?: return
         val gen = ++playlistGen
+        busy = true
+        guideBusy = false
         scope.launch {
-            busy = true
             error = null
             try {
                 val loaded = withContext(Dispatchers.IO) { catalog.load(src) }
                 if (gen != playlistGen) return@launch
                 val previous = playlist
-                val found = if (previous != null && !loaded.sameAs(previous)) {
-                    withContext(Dispatchers.Default) { changesBetween(previous, loaded, System.currentTimeMillis()) }
-                        .takeUnless { it.isEmpty }
-                } else null
+                val found = withContext(Dispatchers.Default) {
+                    if (previous == null || loaded.sameAs(previous)) null
+                    else changesBetween(previous, loaded, System.currentTimeMillis()).takeUnless { it.isEmpty }
+                }
+                val keys = adultChannelKeys(loaded)
+                if (gen != playlistGen) return@launch
                 if (found != null) {
                     placeNewGroups(found)
                     changes = found
-                    save()
                     banner("Channels updated · ${changesSummary(found)} · more in Settings")
                 }
                 playlist = loaded
                 playlistUpdatedAt = System.currentTimeMillis()
-                blockAdultGroups(loaded)
+                blockAdultGroups(loaded, keys)
                 if (saveEnabled) withContext(Dispatchers.IO) { writeCache(loaded, File(supportDir(), "channels.m3u")) }
                 rebind()
-                resumeIfPending()
+                if (gen != playlistGen) return@launch
+                save()
                 selectedUrl = selectedUrl?.takeIf { it in loaded.byUrl } ?: lastChannelUrl?.takeIf { it in loaded.byUrl }
                 busy = false
-                // New channels need their guide too, so a playlist that changed brings a fresh one.
-                if (manual || found != null) refreshGuide(gen, src, loaded) else refreshGuideIfStale(gen, src, loaded)
+                if (manual) refreshGuide(gen, src, loaded) else refreshGuideIfStale(gen, src, loaded)
+                if (!guideBusy) watchNow()
                 if (src.type == SourceType.XTREAM) loadAccount(src)
             } catch (e: Exception) {
                 if (gen != playlistGen) return@launch
                 error = e.friendly()
                 busy = false
                 if (playlist == null) page = Page.Setup
+                watchNow()
             }
         }
     }
@@ -1076,6 +1092,14 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
     }
 
     fun selectCategory(section: Section, id: String) {
+        if (id != SAVED_CATEGORY) {
+            val key = categoryKey(section, id) ?: return
+            if (key in hidden) return
+            if (groupLocked(key)) {
+                requirePin("Enter the PIN to open “${groupKeyName(key)}”") { selectCategory(section, id) }
+                return
+            }
+        }
         vodQuery = ""
         if (section == Section.Movies) {
             movieCategoryId = id
@@ -1120,7 +1144,10 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
     fun shownMovies(): List<Movie> {
         val q = vodQuery.trim()
         val base = when {
-            q.isNotEmpty() -> allMovies.orEmpty().filter { it.name.contains(q, ignoreCase = true) }
+            q.isNotEmpty() -> {
+                val allowed = allowedCategories(Section.Movies)
+                allMovies.orEmpty().filter { it.categoryId in allowed && it.name.contains(q, ignoreCase = true) }
+            }
             movieCategoryId == SAVED_CATEGORY -> return saved(Section.Movies).map {
                 Movie(it.id, it.title, it.image, it.rating, it.extension, it.categoryId)
             }
@@ -1132,7 +1159,10 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
     fun shownShows(): List<Series> {
         val q = vodQuery.trim()
         val base = when {
-            q.isNotEmpty() -> allShows.orEmpty().filter { it.name.contains(q, ignoreCase = true) }
+            q.isNotEmpty() -> {
+                val allowed = allowedCategories(Section.Shows)
+                allShows.orEmpty().filter { it.categoryId in allowed && it.name.contains(q, ignoreCase = true) }
+            }
             showCategoryId == SAVED_CATEGORY -> return saved(Section.Shows).map {
                 Series(it.id, it.title, it.image, null, null, null, it.rating, it.categoryId)
             }
@@ -1141,7 +1171,18 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
         return sortedVod(base, vodSort, { it.name }, { it.rating }, { it.added })
     }
 
-    fun saved(section: Section): List<SavedTitle> = savedTitles.filter { it.section == section }
+    private fun categoryKey(section: Section, id: String?): String? =
+        (if (section == Section.Movies) movieCategories else showCategories)
+            .firstOrNull { it.id == id }?.let { groupKey(section, it.name) }
+
+    private fun allowedCategories(section: Section) = visibleCategories(section)
+        .filterNot { groupLocked(groupKey(section, it.name)) }.mapTo(HashSet()) { it.id }
+
+    private fun accessible(key: String?) = key == null || (key !in hidden && !groupLocked(key))
+
+    fun saved(section: Section): List<SavedTitle> = savedTitles.filter {
+        it.section == section && accessible(it.categoryKey) && accessible(categoryKey(section, it.categoryId))
+    }
 
     /** Sorting applies to a category or search; Saved keeps the order titles were saved in. */
     fun canSortVod(section: Section): Boolean =
@@ -1227,6 +1268,7 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
                 seekMs = resume?.position ?: 0,
                 durationMs = parseDuration(movieInfo?.duration),
                 watchKey = key,
+                categoryKey = categoryKey(Section.Movies, movie.categoryId),
                 artwork = movie.poster,
             ),
         )
@@ -1247,6 +1289,7 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
                 seekMs = resume?.position ?: 0,
                 durationMs = episode.durationSecs * 1000L,
                 watchKey = key,
+                categoryKey = categoryKey(Section.Shows, series.categoryId),
                 artwork = episode.image ?: series.cover,
                 seriesId = series.id,
                 seriesName = series.name,
@@ -1256,7 +1299,7 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
     }
 
     fun continueFor(section: Section): List<WatchEntry> = continueWatching.filter {
-        if (section == Section.Movies) it.key.startsWith(WatchEntry.MOVIE_PREFIX) else it.key.startsWith(WatchEntry.EPISODE_PREFIX)
+        accessible(it.categoryKey) && it.isEpisode == (section == Section.Shows)
     }
 
     fun resumeEntry(entry: WatchEntry) {
@@ -1305,7 +1348,10 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
         }
     }
 
+    private var activeCategoryKey: String? = null
+
     private fun start(request: PlayRequest) {
+        activeCategoryKey = request.categoryKey
         activeWatchKey = request.watchKey
         activeWatchImage = request.artwork
         activeSeriesId = request.seriesId
@@ -1333,6 +1379,7 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
             extension = existing?.extension.orEmpty(),
             seriesId = activeSeriesId ?: existing?.seriesId,
             seriesName = activeSeriesName ?: existing?.seriesName,
+            categoryKey = activeCategoryKey ?: existing?.categoryKey,
         )
         continueWatching = (listOf(entry) + continueWatching.filter { it.key != key }).take(40)
         save()
@@ -1377,9 +1424,11 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
         }
     }
 
-    private fun readVodCache() {
+    private suspend fun readVodCache() {
         if (source?.type != SourceType.XTREAM) return
-        val saved = runCatching { gson.fromJson(vodFile().readText(), SavedVod::class.java) }.getOrNull() ?: return
+        val saved = withContext(Dispatchers.IO) {
+            runCatching { gson.fromJson(vodFile().readText(), SavedVod::class.java) }.getOrNull()
+        } ?: return
         movieCategories = saved.movies.orEmpty().filter { it.id != null && it.name != null }
         showCategories = saved.shows.orEmpty().filter { it.id != null && it.name != null }
     }
@@ -1410,9 +1459,9 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
 
     private fun refreshGuide(gen: Int, src: PlaylistSource, pl: Playlist) {
         val urls = src.guideUrls(pl.epgUrl)
-        if (urls.isEmpty()) return
+        if (urls.isEmpty() || guideBusy) return
+        guideBusy = true
         scope.launch {
-            guideBusy = true
             try {
                 val mem = withContext(Dispatchers.IO) { catalog.guide(urls, src.effectiveUserAgent, pl) }
                 if (gen != playlistGen) return@launch
@@ -1426,7 +1475,10 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
             } catch (e: Exception) {
                 if (gen == playlistGen && guide == null) banner("No guide. ${e.friendly()}")
             } finally {
-                if (gen == playlistGen) guideBusy = false
+                if (gen == playlistGen) {
+                    guideBusy = false
+                    if (starting) watchNow()
+                }
             }
         }
     }
@@ -1437,10 +1489,13 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
         }
     }
 
-    private fun rebind() {
+    private suspend fun rebind() {
         val pl = playlist
         val current = guide
-        guideKeys = if (pl != null && current != null) current.channelKeys(pl) else emptyMap()
+        val keys = withContext(Dispatchers.Default) {
+            if (pl != null && current != null) current.channelKeys(pl) else emptyMap()
+        }
+        if (playlist === pl && guide === current) guideKeys = keys
     }
 
     private fun order(channels: List<Channel>): List<Channel> = when (sort) {
@@ -1476,10 +1531,11 @@ class DesktopModel(private val scope: CoroutineScope, private val launch: Launch
             ?.takeIf { it.channels.isNotEmpty() }
     }
 
-    private fun restore() {
-        val file = File(supportDir(), "state.json")
-        if (!file.isFile) return
-        val saved = runCatching { gson.fromJson(file.readText(), Saved::class.java) }.getOrNull() ?: return
+    private suspend fun restore() {
+        val saved = withContext(Dispatchers.IO) {
+            val file = File(supportDir(), "state.json")
+            runCatching { gson.fromJson(file.readText(), Saved::class.java) }.getOrNull()
+        } ?: return
         source = saved.source
         favorites = saved.favorites.orEmpty()
         recent = saved.recent.orEmpty()
@@ -1618,8 +1674,8 @@ private const val DOUBLE_CLICK_MS = 400L
 /** The phone and TV apps update the guide when it's this old. */
 private const val GUIDE_MAX_AGE = 12 * 3_600_000L
 
-/** Coming back to the app refreshes channels older than this. */
-private const val BACK_CHANNELS_MAX_AGE = 3 * 3_600_000L
+/** Opening or returning to the app reuses recently updated channels. */
+private const val BACK_CHANNELS_MAX_AGE = 15 * 60_000L
 
 /** An app left open and in front refreshes channels older than this. */
 private const val OPEN_CHANNELS_MAX_AGE = 12 * 3_600_000L

@@ -190,7 +190,7 @@ fun SettingsScreen(vm: MainViewModel) {
                     icon = Icons.Outlined.Autorenew,
                     title = "Auto-refresh channels",
                     subtitle = when {
-                        vm.autoRefresh -> "Every time you open the app"
+                        vm.autoRefresh -> "On opening, unless updated in the last 15 minutes"
                         tv -> "Only when you choose Refresh channels"
                         else -> "Pull down the channel list to refresh"
                     },

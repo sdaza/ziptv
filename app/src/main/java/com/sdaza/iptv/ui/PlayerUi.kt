@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -31,7 +32,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.areSystemBarsVisible
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1051,8 +1051,18 @@ fun VodPlayer(vm: MainViewModel) {
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var skip by remember { mutableLongStateOf(vm.vodSkipMs()) }
-    var scrub by remember { mutableStateOf<Float?>(null) }
+    var scrub by remember(now.key) { mutableStateOf<Float?>(null) }
     val focus = remember { RemoteFocus() }
+    val timeline = remember { FocusRequester() }
+    var timelineWanted by remember { mutableStateOf(false) }
+    var timelineFocused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(overlayVisible, timelineWanted) {
+        if (overlayVisible && timelineWanted) {
+            timeline.requestFocusWhenShown()
+            timelineWanted = false
+        }
+    }
 
     BackHandler { vm.closeVod() }
     RemoteFocusEffects(focus, overlayVisible)
@@ -1065,13 +1075,13 @@ fun VodPlayer(vm: MainViewModel) {
         overlayVisible = true
         interactions++
     }
-    LaunchedEffect(overlayVisible, interactions, tv.playing, scrub, menuOpen) {
-        if (overlayVisible && tv.playing && scrub == null && !menuOpen) {
+    LaunchedEffect(overlayVisible, interactions, tv.playing, scrub, menuOpen, timelineFocused) {
+        if (overlayVisible && tv.playing && scrub == null && !menuOpen && !timelineFocused) {
             delay(4_000)
             overlayVisible = false
         }
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(now.key) {
         while (true) {
             position = vm.vodPositionMs()
             duration = vm.vodDurationMs()
@@ -1085,7 +1095,7 @@ fun VodPlayer(vm: MainViewModel) {
             .fillMaxSize()
             .onSizeChanged { area = it }
             .background(Color.Black)
-            .remoteKeys(focus, hideControls = { overlayVisible = false }) { key, act ->
+            .remoteKeys(focus, hideControls = { scrub = null; overlayVisible = false }) { key, act ->
                 fun run(action: () -> Unit): Boolean {
                     if (act) {
                         action()
@@ -1103,11 +1113,14 @@ fun VodPlayer(vm: MainViewModel) {
                     Key.MediaRewind -> run { vm.seekVodBy(-skip) }
                     Key.MediaNext -> vm.nextEpisode() != null && run(vm::playNextEpisode)
                     Key.MediaStop -> run(vm::closeVod)
-                    else -> !focus.onControls && when (key) {
+                    else -> !timelineFocused && !focus.onControls && when (key) {
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> run(tv::togglePlayPause)
                         Key.DirectionLeft -> run { vm.seekVodBy(-skip) }
                         Key.DirectionRight -> run { vm.seekVodBy(skip) }
-                        Key.DirectionUp, Key.DirectionDown -> run { focus.controlsWanted = true }
+                        Key.DirectionUp -> run {
+                            if (duration > 0) timelineWanted = true else focus.controlsWanted = true
+                        }
+                        Key.DirectionDown -> run { focus.controlsWanted = true }
                         else -> false
                     }
                 }
@@ -1131,12 +1144,19 @@ fun VodPlayer(vm: MainViewModel) {
             exit = fadeOut(),
             modifier = Modifier
                 .fillMaxSize()
-                .onFocusChanged { focus.onControls = it.hasFocus },
+                .onFocusChanged { focus.onControls = it.hasFocus }
+                .focusGroup(),
         ) {
             VodOverlay(
                 vm = vm,
                 now = now,
                 controlsFocus = focus.controls,
+                timeline = timeline,
+                timelineFocused = timelineFocused,
+                onTimelineFocus = {
+                    timelineFocused = it
+                    if (!it) scrub = null
+                },
                 position = scrub?.let { (it * duration).toLong() } ?: position,
                 duration = duration,
                 fraction = scrub ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
@@ -1146,7 +1166,13 @@ fun VodPlayer(vm: MainViewModel) {
                     interactions++
                 },
                 onScrubEnd = {
-                    scrub?.let { vm.seekVodTo((it * duration).toLong()) }
+                    scrub?.let {
+                        if (duration > 0) {
+                            val target = (it * duration).toLong()
+                            vm.seekVodTo(target)
+                            position = target
+                        }
+                    }
                     scrub = null
                 },
                 resizeLabel = resize?.label,
@@ -1161,12 +1187,20 @@ fun VodPlayer(vm: MainViewModel) {
     }
 }
 
+internal fun seekPreviewFraction(position: Long, delta: Long, duration: Long, held: Boolean = false): Float {
+    val step = if (held) delta + delta / 2 else delta
+    return (position + step).coerceIn(0L, duration).toFloat() / duration
+}
+
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VodOverlay(
     vm: MainViewModel,
     now: VodPlayback,
     controlsFocus: FocusRequester,
+    timeline: FocusRequester,
+    timelineFocused: Boolean,
+    onTimelineFocus: (Boolean) -> Unit,
     position: Long,
     duration: Long,
     fraction: Float,
@@ -1253,29 +1287,72 @@ private fun VodOverlay(
                 onValueChange = onScrub,
                 onValueChangeFinished = onScrubEnd,
                 enabled = duration > 0,
-                thumb = { Box(Modifier.size(14.dp).background(Palette.Accent, CircleShape)) },
+                thumb = {
+                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                        if (timelineFocused) {
+                            Box(Modifier.size(24.dp).background(Palette.Accent.copy(alpha = 0.55f), CircleShape))
+                        }
+                        Box(
+                            Modifier.size(if (timelineFocused) 16.dp else 10.dp)
+                                .background(if (timelineFocused) Color.White else Palette.Accent, CircleShape),
+                        )
+                    }
+                },
                 track = { state ->
                     Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.25f)),
+                        Modifier.fillMaxWidth().height(4.dp).clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.3f)),
                     ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(state.value.coerceIn(0f, 1f))
-                                .fillMaxHeight()
-                                .background(Palette.Accent),
-                        )
+                        Box(Modifier.fillMaxWidth(state.value.coerceIn(0f, 1f)).height(4.dp).background(Palette.Accent))
                     }
                 },
                 modifier = Modifier
                     .padding(horizontal = 8.dp)
-                    // A remote seeks with the arrows on the video, and shouldn't stop here on its way to the buttons.
-                    .focusProperties { canFocus = false },
+                    .focusRequester(timeline)
+                    .onFocusChanged { onTimelineFocus(it.isFocused) }
+                    .focusProperties { down = controlsFocus }
+                    .onPreviewKeyEvent { event ->
+                        if (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter) {
+                            if (event.type == KeyEventType.KeyUp) {
+                                onScrubEnd()
+                                controlsFocus.requestFocus()
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        val delta = when (event.key) {
+                            Key.DirectionLeft -> -skip
+                            Key.DirectionRight -> skip
+                            else -> return@onPreviewKeyEvent false
+                        }
+                        if (event.type == KeyEventType.KeyDown && duration > 0) {
+                            val held = event.nativeKeyEvent.repeatCount > 0 && now.programme == null
+                            onScrub(seekPreviewFraction(position, delta, duration, held))
+                        }
+                        true
+                    },
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.focusProperties { if (duration > 0) up = timeline },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (now.programme == null) {
+                    val startOver = {
+                        vm.seekVodTo(0L)
+                        tv.play()
+                        onInteract()
+                    }
+                    if (isTelevision()) {
+                        TextButton(onClick = startOver) {
+                            Icon(Icons.Filled.Replay, contentDescription = null, tint = Color.White)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Start over", color = Color.White)
+                        }
+                    } else {
+                        IconButton(onClick = startOver) {
+                            Icon(Icons.Filled.Replay, contentDescription = "Start over", tint = Color.White)
+                        }
+                    }
+                }
                 IconButton(
                     onClick = {
                         vm.seekVodBy(-skip)

@@ -38,16 +38,16 @@ The screenshots use the test server in `.devtest/`, so the channels, posters and
 
 - **Live TV** from an M3U/M3U8 link or an Xtream Codes account, with favorites, recently watched, search, channels
   in the provider's order, A–Z, the last watched first or an order of your own, and groups you can reorder, hide or
-  block behind a PIN. Adult groups start blocked.
+  block behind a PIN. Adult groups start blocked. Adult movie and show categories also start hidden.
 - **Channel updates** leave your menu as you set it. When the provider changes its list, a message sums up what changed
   in the groups you show, and groups it adds start hidden. **Settings → What changed** lists the last update: first the
   channels added and removed in your groups, by name (OK opens the group); then new groups, each with a switch to show
   it; renamed groups, which stay hidden or blocked if they were; and last, how many channels changed in groups you've
   hidden or blocked. On a phone, **See** on the message opens the same list.
 - **TV guide** from XMLTV: what's on now and next for each channel, and a full guide grid. The guide comes from the
-  playlist or the Xtream server unless you set your own. Opening the app shows the saved channels and guide at once,
-  then updates them a few seconds later; **Auto-refresh channels** and **Auto-refresh TV guide**, in Settings, turn
-  that off for a faster start (**Refresh channels** and **Refresh TV guide** update them when you choose).
+  playlist or the Xtream server unless you set your own. Android checks channels on startup unless updated in the
+  last 15 minutes. Choose **Watch now** to start watching while the guide updates in the background.
+  You can turn off **Auto-refresh channels** and **Auto-refresh TV guide** in Settings.
 - **Shorter channel names**: when most channels in a group start with the same tag or the group's own name, such as
   “UK: News 3” or “La Liga 05: …” in “LIVE | LA LIGA SHOW”, the list shows the name without it. **Shorter channel
   names**, in Settings, turns that off to show names as the provider wrote them.
